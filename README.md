@@ -14,7 +14,7 @@
 
 ![DPPFFE 首页，含示例练习数据](docs/home.png)
 
-[手机刷题预览（浏览器模拟）](docs/mobile.png) · [桌面答题卡](docs/practice.png) · [CI 运行记录](https://github.com/fishyu-yu/DPPFFE/actions/workflows/ci.yml) · [第三方授权](NOTICE.md)
+[手机刷题预览（浏览器模拟）](docs/mobile.png) · [桌面答题卡](docs/practice.png) · [CI 运行记录](https://github.com/Quanyuqing/DPPFFE/actions/workflows/ci.yml) · [第三方授权](NOTICE.md)
 
 ## 快速部署
 
@@ -29,7 +29,7 @@ docker compose up -d --build --wait
 或者直接使用源码（构建阶段需要额外内存）：
 
 ```sh
-git clone https://github.com/fishyu-yu/DPPFFE.git
+git clone https://github.com/Quanyuqing/DPPFFE.git
 cd DPPFFE
 cp .env.example .env
 docker compose up -d --build --wait
