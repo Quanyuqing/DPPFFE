@@ -16,8 +16,11 @@ import {
   BookOpen,
   Share2,
   ChevronRight,
+  ChevronDown,
   Sun,
   Moon,
+  Search,
+  X,
 } from "lucide-react";
 import {
   api,
@@ -28,6 +31,8 @@ import {
   today,
   pct,
   stat,
+  chapterStats,
+  streak,
   build,
   start,
   shuffle,
@@ -74,6 +79,7 @@ function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
     [mode, M] = useState("顺序"),
     [part, H] = useState(""),
     [type, T] = useState(""),
+    [limit, L] = useState(0),
     [mins, V] = useState(45),
     [share, S] = useState(false);
   const chapters = [...new Set(c.index.map((q) => q.chapter))],
@@ -82,9 +88,11 @@ function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
     (q) =>
       (!part || q.chapter === part) &&
       (!type || type === q.kind) &&
+      (mode !== "未刷" || !s.marks[q.id]) &&
       (mode !== "错题" || s.marks[q.id]?.ok === false) &&
       (mode !== "收藏" || s.favs.includes(q.id)),
   );
+  const count = limit > 0 ? Math.min(limit, options.length) : options.length;
   const [weights, A] = useState(
     Object.fromEntries(
       types.map((t) => [
@@ -123,7 +131,7 @@ function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
       {!exam ? (
         <>
           <Tabs
-            items={["顺序", "随机", "背题", "错题", "收藏"]}
+            items={["顺序", "未刷", "随机", "背题", "错题", "收藏"]}
             value={mode}
             onChange={M}
           />
@@ -147,32 +155,45 @@ function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
               </select>
             </label>
           </div>
-          <label>
-            考试日期
-            <input
-              type="date"
-              value={s.dates[c.id] || ""}
-              onChange={(e) =>
-                change({ dates: { ...s.dates, [c.id]: e.target.value } })
-              }
-            />
-          </label>
+          <div className="cols">
+            <label>
+              本轮题数
+              <select value={limit} onChange={(e) => L(Number(e.target.value))}>
+                <option value={0}>全部（{options.length} 题）</option>
+                {[10, 20, 30, 50].map((n) => (
+                  <option key={n} value={n}>
+                    最多 {n} 题
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              考试日期
+              <input
+                type="date"
+                value={s.dates[c.id] || ""}
+                onChange={(e) =>
+                  change({ dates: { ...s.dates, [c.id]: e.target.value } })
+                }
+              />
+            </label>
+          </div>
           <div className="row wrap">
             <Button
-              onClick={() =>
+              onClick={() => {
+                const ordered = mode === "随机" ? shuffle(options) : options;
+                const picked = limit > 0 ? ordered.slice(0, limit) : ordered;
                 start(
                   c,
                   build(
                     c,
                     mode,
-                    (mode === "随机" ? shuffle(options) : options).map(
-                      (q) => q.id,
-                    ),
+                    picked.map((q) => q.id),
                   ),
-                )
-              }
+                );
+              }}
             >
-              开始{mode === "背题" ? "背题" : "练习"} · {options.length} 题
+              开始{mode === "背题" ? "背题" : "练习"} · {count} 题
               <ArrowRight />
             </Button>
             <Button variant="outline" onClick={() => go("exam/" + c.id)}>
@@ -255,31 +276,63 @@ export function Review({ page }: { page: string }) {
   const { courses, state: s } = useHome(),
     [tab, T] = useState(
       page === "favorites" ? "收藏" : page === "notes" ? "笔记" : "错题本",
-    );
+    ),
+    [query, Q] = useState("");
+  const needle = query.trim().toLowerCase();
   const list = courses
     .map((c) => ({
       c,
       ids: c.index
-        .filter((q) =>
-          tab === "收藏"
-            ? s.favs.includes(q.id)
-            : tab === "笔记"
-              ? s.notes[q.id]
-              : s.marks[q.id]?.ok === false,
-        )
+        .filter((q) => {
+          const matchTab =
+            tab === "收藏"
+              ? s.favs.includes(q.id)
+              : tab === "笔记"
+                ? !!s.notes[q.id]
+                : s.marks[q.id]?.ok === false;
+          if (!matchTab) return false;
+          if (!needle) return true;
+          return (
+            c.name.toLowerCase().includes(needle) ||
+            q.chapter.toLowerCase().includes(needle) ||
+            q.kind.toLowerCase().includes(needle) ||
+            (s.notes[q.id] || "").toLowerCase().includes(needle)
+          );
+        })
         .map((q) => q.id),
     }))
     .filter((x) => x.ids.length);
+  function removeItem(id: string) {
+    if (tab === "收藏") {
+      change({ favs: s.favs.filter((k) => k !== id) });
+      notify("已取消收藏");
+    } else if (tab === "错题本") {
+      const m = s.marks[id];
+      if (!m) return;
+      change({
+        marks: { ...s.marks, [id]: { ...m, ok: true, at: Date.now() } },
+      });
+      notify("已移出错题本");
+    }
+  }
   return (
     <>
       <h1>我的复习</h1>
       <Tabs items={["错题本", "收藏", "笔记"]} value={tab} onChange={T} />
+      <div className="search my-4">
+        <Search />
+        <input
+          placeholder="按课程、章节、题型或笔记筛选"
+          value={query}
+          onChange={(e) => Q(e.target.value)}
+        />
+      </div>
       {list.map(({ c, ids }) => (
         <section key={c.id} className="review">
           <div className="listRow">
-            <div className="row">
+            <div className="row min-w-0">
               <Subject id={c.id} />
-              <b>
+              <b className="truncate">
                 {c.name} · {ids.length} 题
               </b>
             </div>
@@ -291,56 +344,145 @@ export function Review({ page }: { page: string }) {
           {ids.map((id) => {
             const i = c.index.findIndex((q) => q.id === id);
             return (
-              <button
-                key={id}
-                className="listRow w-full"
-                onClick={() => start(c, build(c, tab, [id]))}
-              >
-                <div>
-                  第 {i + 1} 题 · {c.index[i].chapter}
-                  {s.notes[id] && (
-                    <small className="block">{s.notes[id]}</small>
-                  )}
-                </div>
-                <small className="shrink-0">{c.index[i].kind}</small>
-              </button>
+              <div key={id} className="listRow reviewItem">
+                <button
+                  className="reviewItemMain"
+                  onClick={() => start(c, build(c, tab, [id]))}
+                >
+                  <div>
+                    第 {i + 1} 题 · {c.index[i].chapter}
+                    {s.notes[id] && (
+                      <small className="block">{s.notes[id]}</small>
+                    )}
+                  </div>
+                  <small className="shrink-0">{c.index[i].kind}</small>
+                </button>
+                {tab !== "笔记" && (
+                  <button
+                    className="icon"
+                    title={tab === "错题本" ? "移出错题本" : "取消收藏"}
+                    aria-label={tab === "错题本" ? "移出错题本" : "取消收藏"}
+                    onClick={() => removeItem(id)}
+                  >
+                    <X />
+                  </button>
+                )}
+              </div>
             );
           })}
         </section>
       ))}
       {!list.length && (
         <Empty>
-          {tab === "错题本"
-            ? "没有待复习的错题。答错的题会自动出现在这里。"
-            : `还没有${tab}，可以在刷题时添加。`}
-          <Button onClick={() => go("courses")}>去练习</Button>
+          {needle
+            ? "没有匹配的复习内容。"
+            : tab === "错题本"
+              ? "没有待复习的错题。答错的题会自动出现在这里。"
+              : `还没有${tab}，可以在刷题时添加。`}
+          {needle ? (
+            <Button variant="outline" onClick={() => Q("")}>
+              清除筛选
+            </Button>
+          ) : (
+            <Button onClick={() => go("courses")}>去练习</Button>
+          )}
         </Empty>
       )}
     </>
   );
 }
 export function Stats() {
-  const { courses, state: s } = useHome();
+  const { courses, state: s } = useHome(),
+    [open, O] = useState<string>("");
+  const all = courses.map((c) => stat(c, s)),
+    totalDone = all.reduce((n, x) => n + x.n, 0),
+    totalRight = all.reduce((n, x) => n + x.right, 0),
+    totalWrong = totalDone - totalRight,
+    totalAttempts = Object.values(s.days).reduce((n, d) => n + (d.n || 0), 0),
+    daysStreak = streak(s);
   return (
     <>
       <h1>学习统计</h1>
+      <div className="statGrid">
+        <div className="statCard">
+          <small>累计刷题</small>
+          <b>{totalAttempts}</b>
+        </div>
+        <div className="statCard">
+          <small>总体掌握率</small>
+          <b>{pct(totalRight, totalDone)}</b>
+        </div>
+        <div className="statCard">
+          <small>连续打卡</small>
+          <b>{daysStreak} 天</b>
+        </div>
+        <div className="statCard">
+          <small>待清错题</small>
+          <b>{totalWrong}</b>
+        </div>
+      </div>
       <section className="spaced">
         <h2>近 7 天刷题数</h2>
         <TrendBlock />
       </section>
-      <h2>课程掌握情况</h2>
+      <h2>课程与章节掌握情况</h2>
       <p className="muted my-3">
-        掌握率按已答题目最近一次的结果统计，首次正确率保留最初的作答结果。
+        点击课程可展开各章节薄弱点；掌握率按已答题目最近一次的结果统计。
       </p>
       {courses.map((c) => {
-        const a = stat(c, s);
+        const a = stat(c, s),
+          expanded = open === c.id,
+          chapters = expanded ? chapterStats(c, s) : [];
         return (
-          <div className="listRow wrap" key={c.id}>
-            <b>{c.name}</b>
-            <small>
-              已答 {a.n} / {c.count}　首次正确率 {pct(a.first, a.n)}　掌握率{" "}
-              {pct(a.right, a.n)}
-            </small>
+          <div key={c.id} className="courseStatBlock">
+            <button
+              className="listRow wrap w-full"
+              aria-expanded={expanded}
+              onClick={() => O(expanded ? "" : c.id)}
+            >
+              <span className="row min-w-0">
+                {expanded ? (
+                  <ChevronDown size={16} />
+                ) : (
+                  <ChevronRight size={16} />
+                )}
+                <b className="truncate">{c.name}</b>
+              </span>
+              <small>
+                已答 {a.n} / {c.count}　首次正确率 {pct(a.first, a.n)}　掌握率{" "}
+                {pct(a.right, a.n)}
+              </small>
+            </button>
+            {expanded && (
+              <div className="chapterList">
+                {chapters.map((ch) => {
+                  const ids = c.index
+                    .filter((q) => q.chapter === ch.chapter)
+                    .map((q) => q.id);
+                  return (
+                    <div key={ch.chapter} className="chapterRow">
+                      <div className="min-w-0">
+                        <div className="row wrap">
+                          <span className="truncate">{ch.chapter}</span>
+                          <small>
+                            {ch.n}/{ch.total} 题 · 掌握 {pct(ch.right, ch.n)}
+                            {ch.wrong > 0 ? ` · 错 ${ch.wrong}` : ""}
+                          </small>
+                        </div>
+                        <Line n={ch.right} total={ch.total} />
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => start(c, build(c, "顺序", ids))}
+                      >
+                        练本章
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         );
       })}
@@ -421,6 +563,14 @@ export function Settings({
             {dark ? "已开启" : "已关闭"}
           </Button>
         </div>
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={!!s.autoNext}
+            onChange={(e) => change({ autoNext: e.target.checked })}
+          />
+          单选、判断答对后自动进入下一题
+        </label>
         <label>
           每日刷题目标
           <input

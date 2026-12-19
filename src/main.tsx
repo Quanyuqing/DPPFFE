@@ -178,6 +178,7 @@ function App() {
   const link = ([p, t, Icon]: Nav, bar = false) => (
     <button
       key={p}
+      aria-label={bar ? t : undefined}
       className={
         "navlink " +
         (p === active ||
@@ -189,7 +190,14 @@ function App() {
       }
       onClick={() => navigate(p)}
     >
-      <Icon />
+      <span className="navIconWrap">
+        <Icon />
+        {bar && p === "review" && count > 0 && (
+          <span className="navBadge" aria-hidden="true">
+            {count > 99 ? "99+" : count}
+          </span>
+        )}
+      </span>
       {t}
       {!bar && p === "review" && count > 0 && <small>{count}</small>}
     </button>
@@ -369,7 +377,11 @@ function App() {
           />
           <div className="searchList">
             {courses
-              .filter((c) => c.name.includes(query))
+              .filter((c) =>
+                (c.name + " " + c.description)
+                  .toLowerCase()
+                  .includes(query.trim().toLowerCase()),
+              )
               .map((c) => (
                 <button
                   key={c.id}
@@ -385,7 +397,9 @@ function App() {
               ))}
             {groups
               .flatMap((g) => g[1])
-              .filter((x) => x[1].includes(query))
+              .filter((x) =>
+                x[1].toLowerCase().includes(query.trim().toLowerCase()),
+              )
               .map(([p, t, I]) => (
                 <button key={p} onClick={() => navigate(p)}>
                   <I />

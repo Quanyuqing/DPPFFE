@@ -1,6 +1,7 @@
 import { useMemo, useState, useRef } from "react";
 import {
   FileUp,
+  Download,
   Plus,
   Trash2,
   Pencil,
@@ -500,6 +501,37 @@ function Workspace({
             {!upload && (
               <Button variant="outline" onClick={() => U(true)}>
                 追加导入
+              </Button>
+            )}
+            {!!qs.length && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const blob = new Blob(
+                    [
+                      JSON.stringify(
+                        {
+                          name: name.trim() || "未命名题库",
+                          description: desc.trim(),
+                          questions: qs,
+                        },
+                        null,
+                        2,
+                      ),
+                    ],
+                    { type: "application/json;charset=utf-8" },
+                  );
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = (name.trim() || "bank") + ".json";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  notify("已导出 JSON 题库");
+                }}
+              >
+                <Download />
+                导出 JSON
               </Button>
             )}
             {!!qs.length &&

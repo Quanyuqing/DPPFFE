@@ -68,6 +68,7 @@ interface Mark {
 }
 interface State {
   autoFill?: boolean;
+  autoNext?: boolean;
   last?: string;
   goal: number;
   marks: Record<string, Mark>;
@@ -274,6 +275,36 @@ export function stat(c: Course, s: State) {
     wrong: list.filter((m) => !m.ok).length,
     first: list.filter((m) => m.first).length,
   };
+}
+export function chapterStats(c: Course, s: State) {
+  const map = new Map<
+    string,
+    { chapter: string; total: number; n: number; right: number; wrong: number }
+  >();
+  for (const item of c.index) {
+    let row = map.get(item.chapter);
+    if (!row) {
+      row = { chapter: item.chapter, total: 0, n: 0, right: 0, wrong: 0 };
+      map.set(item.chapter, row);
+    }
+    row.total++;
+    const m = s.marks[item.id];
+    if (m) {
+      row.n++;
+      if (m.ok) row.right++;
+      else row.wrong++;
+    }
+  }
+  return [...map.values()];
+}
+export function streak(s: State) {
+  let count = 0;
+  let offset = (s.days[today()]?.n || 0) > 0 ? 0 : -1;
+  while ((s.days[today(offset)]?.n || 0) > 0) {
+    count++;
+    offset--;
+  }
+  return count;
 }
 export function current(c: Course, s: State) {
   const run = s.runs[c.id];

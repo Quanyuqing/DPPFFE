@@ -130,6 +130,7 @@ export function Chat({
   }
   return (
     <div className={"chat " + (q ? "attached" : "")}>
+      {q && <div className="sheetHandle" aria-hidden="true" />}
       <div className="chatHead">
         <MessageCircle />
         <strong>问 AI</strong>

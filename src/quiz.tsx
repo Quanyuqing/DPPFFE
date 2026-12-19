@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ChevronRight,
@@ -104,7 +104,11 @@ function Player({ c, r }: { c: Full; r: Run }) {
     [panel, P] = useState(""),
     [chat, C] = useState(false),
     [view, V] = useState(false),
-    [busy, B] = useState(false);
+    [busy, B] = useState(false),
+    [sheetFilter, SF] = useState<"all" | "todo" | "wrong" | "flag">("all");
+  const autoTimer = useRef<number>(0);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => () => clearTimeout(autoTimer.current), []);
   const lookup = new Map(
     c.questions.map((q) => {
       const cached = s.extra[q.id];
@@ -149,6 +153,7 @@ function Player({ c, r }: { c: Full; r: Run }) {
   }
   function jump(pos: number) {
     if (pos < 0 || pos >= qs.length) return;
+    clearTimeout(autoTimer.current);
     update({ pos });
     P("");
     window.scrollTo(0, 0);
@@ -159,6 +164,16 @@ function Player({ c, r }: { c: Full; r: Run }) {
       { done: ok !== undefined, draft, shown: true, ok },
       ok === undefined ? {} : record(s, [[id, ok]]),
     );
+    if (
+      s.autoNext &&
+      ok === true &&
+      !last &&
+      q.options.length &&
+      q.kind !== "多选题"
+    ) {
+      clearTimeout(autoTimer.current);
+      autoTimer.current = window.setTimeout(() => jump(r.pos + 1), 650);
+    }
   }
   function choose(i: number) {
     if (show) return;
@@ -228,6 +243,16 @@ function Player({ c, r }: { c: Full; r: Run }) {
         return;
       if (e.key === "ArrowRight") next();
       if (e.key === "ArrowLeft") jump(r.pos - 1);
+      if (e.key.toLowerCase() === "m") put({ flag: !a.flag });
+      if (e.key.toLowerCase() === "f" && !exam)
+        change({
+          favs: fav ? s.favs.filter((k) => k !== id) : [...s.favs, id],
+        });
+      if (e.key === "Enter") {
+        if (!show && !exam && (q.kind === "多选题" || !q.options.length)) {
+          if (q.kind !== "多选题" || a.draft) submit(a.draft);
+        } else if (show || exam) next();
+      }
       if (/^[1-8]$/.test(e.key) && +e.key <= q.options.length)
         choose(+e.key - 1);
     }
@@ -310,35 +335,111 @@ function Player({ c, r }: { c: Full; r: Run }) {
       </div>
     );
   }
+  const sheetCounts = {
+    all: qs.length,
+    todo: qs.filter((v) => !(exam ? r.res[v.id]?.draft : r.res[v.id]?.done))
+      .length,
+    wrong: qs.filter((v) => r.res[v.id]?.ok === false).length,
+    flag: qs.filter((v) => r.res[v.id]?.flag).length,
+  };
+  const filteredSheet = qs
+    .map((v, i) => ({ v, i, x: r.res[v.id] }))
+    .filter(({ x }) => {
+      if (sheetFilter === "todo") return !(exam ? x?.draft : x?.done);
+      if (sheetFilter === "wrong") return x?.ok === false;
+      if (sheetFilter === "flag") return !!x?.flag;
+      return true;
+    });
   const grid = (
-    <div className="answerGrid">
-      {qs.map((v, i) => {
-        const x = r.res[v.id];
-        return (
+    <div className="sheetBody">
+      <div className="sheetFilters" role="tablist" aria-label="筛选题目">
+        {(
+          [
+            ["all", "全部"],
+            ["todo", "未答"],
+            ...(!exam ? ([["wrong", "答错"]] as const) : []),
+            ["flag", "标记"],
+          ] as const
+        ).map(([k, label]) => (
           <button
-            key={v.id}
-            title={`第 ${i + 1} 题${x?.ok === true ? "，答对" : x?.ok === false ? "，答错" : ""}`}
-            onClick={() => jump(i)}
-            aria-current={i === r.pos ? "step" : undefined}
-            className={
-              (x?.ok === true
-                ? "good"
-                : x?.ok === false
-                  ? "bad"
-                  : x?.draft
-                    ? "chosen"
-                    : "") + (x?.flag ? " flagged" : "")
-            }
+            key={k}
+            type="button"
+            className={sheetFilter === k ? "active" : ""}
+            onClick={() => SF(k)}
           >
-            {i + 1}
+            {label}
+            {sheetCounts[k] > 0 && <small>{sheetCounts[k]}</small>}
           </button>
-        );
-      })}
+        ))}
+      </div>
+      {filteredSheet.length ? (
+        <div className="answerGrid">
+          {filteredSheet.map(({ v, i, x }) => (
+            <button
+              key={v.id}
+              title={`第 ${i + 1} 题${x?.ok === true ? "，答对" : x?.ok === false ? "，答错" : ""}`}
+              onClick={() => jump(i)}
+              aria-current={i === r.pos ? "step" : undefined}
+              className={
+                (x?.ok === true
+                  ? "good"
+                  : x?.ok === false
+                    ? "bad"
+                    : x?.draft
+                      ? "chosen"
+                      : "") + (x?.flag ? " flagged" : "")
+              }
+            >
+              {i + 1}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="muted my-4">当前筛选下没有题目。</p>
+      )}
+      <div className="sheetLegend">
+        <span>
+          <i className="dot good" />
+          答对
+        </span>
+        <span>
+          <i className="dot bad" />
+          答错
+        </span>
+        <span>
+          <i className="dot flag" />
+          已标记
+        </span>
+      </div>
     </div>
   );
+  function onTouchStart(e: React.TouchEvent) {
+    if (e.touches.length !== 1 || panel || chat) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest(".katex-display, pre, table, textarea, input, select"))
+      return;
+    touchStart.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+  }
+  function onTouchEnd(e: React.TouchEvent) {
+    const origin = touchStart.current;
+    touchStart.current = null;
+    if (!origin || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - origin.x;
+    const dy = e.changedTouches[0].clientY - origin.y;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+    if (dx < 0 && !last) jump(r.pos + 1);
+    else if (dx > 0 && r.pos > 0) jump(r.pos - 1);
+  }
   return (
     <div className={"quiz " + (chat ? "withChat" : "")}>
-      <div className="quizMain">
+      <div
+        className="quizMain"
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+      >
         <div className="quizBar">
           <button className="row min-w-0" onClick={() => go("home")}>
             <ArrowLeft size={18} />

@@ -220,3 +220,28 @@ test("mobile admin: import, export, settings, backups and member onboarding", as
   await expect(p.getByText("审计日志", { exact: true })).toBeVisible();
   await fits(p);
 });
+
+test("375px: unseen mode, answer sheet filter, stats breakdown and review remove", async ({
+  page: p,
+}) => {
+  await p.goto("/#/setup/math");
+  await btn(p, "未刷").click();
+  await p.getByLabel("本轮题数").selectOption("10");
+  await p.getByRole("button", { name: /开始练习/ }).click();
+  await expect(p.locator(".quizBar")).toBeVisible();
+  await fits(p);
+  await btn(p, "标记").click();
+  await p.getByTitle("答题卡").click();
+  await p.locator(".sheetFilters button", { hasText: "标记" }).click();
+  await expect(p.locator(".popup .answerGrid button")).toHaveCount(1);
+  await p.keyboard.press("Escape");
+  await p.goto("/#/stats");
+  await expect(p.locator(".statGrid .statCard")).toHaveCount(4);
+  await p.locator(".courseStatBlock > button").first().click();
+  await expect(p.locator(".chapterRow").first()).toBeVisible();
+  await fits(p);
+  await p.goto("/#/review");
+  await p.getByPlaceholder("按课程、章节、题型或笔记筛选").fill("高");
+  await expect(p.locator(".reviewItem").first()).toBeVisible();
+  await fits(p);
+});
