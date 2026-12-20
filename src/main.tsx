@@ -11,7 +11,6 @@ import {
   ChartNoAxesCombined,
   MessageCircle,
   Search,
-  Settings as Gear,
   ChevronRight,
   BookOpenCheck,
   Moon,
@@ -78,7 +77,6 @@ const groups: [string, Nav[]][] = [
     ],
   ],
   ["发现", [["square", "题库广场", Compass]]],
-  ["系统", [["settings", "设置", Gear]]],
 ];
 const mobile: Nav[] = [
   ["home", "首页", House],
@@ -89,6 +87,7 @@ const mobile: Nav[] = [
 ];
 const titles: Record<string, string> = {
   ...Object.fromEntries(groups.flatMap((g) => g[1].map(([p, t]) => [p, t]))),
+  settings: "设置",
   admin: "管理后台",
   quiz: "刷题",
   setup: "课程练习",
@@ -283,11 +282,14 @@ function App() {
               <SidebarGroup key={label} className="sideGroup">
                 <SidebarGroupLabel>{label}</SidebarGroupLabel>
                 {links.map((n) => link(n))}
-                {h.admin &&
-                  label === "系统" &&
-                  link(["admin", "管理后台", ShieldCheck])}
               </SidebarGroup>
             ))}
+            {h.admin && (
+              <SidebarGroup className="sideGroup">
+                <SidebarGroupLabel>系统</SidebarGroupLabel>
+                {link(["admin", "管理后台", ShieldCheck])}
+              </SidebarGroup>
+            )}
           </SidebarContent>
           <SidebarFooter className="sideFoot">
             <button className="row" onClick={() => go("settings")}>

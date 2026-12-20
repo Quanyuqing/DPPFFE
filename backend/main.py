@@ -378,8 +378,12 @@ def home(req: Request, res: Response):
             version=u["version"],
             courses=courses,
             ai=dict(
-                base=ai.get("base", ""),
-                model=ai.get("model", ""),
+                base=""
+                if (ai.get("shared") and not u["admin"])
+                else ai.get("base", ""),
+                model=""
+                if (ai.get("shared") and not u["admin"])
+                else ai.get("model", ""),
                 ready=bool(ai.get("key")),
                 shared=ai.get("shared", False),
                 used=used[0] if used else 0,

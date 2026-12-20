@@ -809,6 +809,14 @@ export function Settings({
           />
           单选、判断答对后自动进入下一题
         </label>
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={!!s.autoFill}
+            onChange={(e) => change({ autoFill: e.target.checked })}
+          />
+          练习时遇到无答案题，自动请求 AI 补全
+        </label>
         <label>
           每日刷题目标
           <input
@@ -830,91 +838,85 @@ export function Settings({
           <RouteButton path="square">题库广场</RouteButton>
         </div>
         {!guest && <PasswordChange />}
-        <section className="spaced">
-          <h2>AI 接口</h2>
-          <p className="muted my-3">
-            {ai.ready
-              ? ai.shared
-                ? "使用站点配置"
-                : "已配置个人接口"
-              : "未连接"}{" "}
-            · 今日已调用 {ai.used} / {ai.limit} 次
-          </p>
-          <label className="row my-4">
-            <input
-              type="checkbox"
-              checked={!!s.autoFill}
-              onChange={(e) => change({ autoFill: e.target.checked })}
-            />
-            练习时遇到无答案题，自动请求 AI 补全
-          </label>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void config("save");
-            }}
-          >
-            <label>
-              接口地址
-              <input
-                required
-                type="url"
-                value={base}
-                onChange={(e) => B(e.target.value)}
-              />
+        {admin && (
+          <section className="spaced">
+            <h2>AI 接口</h2>
+            <p className="muted my-3">
+              {ai.ready
+                ? ai.shared
+                  ? "使用站点配置"
+                  : "已配置个人接口"
+                : "未连接"}{" "}
+              · 今日已调用 {ai.used} / {ai.limit} 次
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void config("save");
+              }}
+            >
+              <label>
+                接口地址
+                <input
+                  required
+                  type="url"
+                  value={base}
+                  onChange={(e) => B(e.target.value)}
+                />
+                <small>
+                  兼容 Chat Completions，可填写任意接口地址，例如
+                  https://api.openai.com/v1
+                </small>
+              </label>
+              <label>
+                模型名称
+                <input
+                  required
+                  placeholder="填写服务商提供的模型 ID"
+                  value={model}
+                  onChange={(e) => M(e.target.value)}
+                />
+              </label>
+              <label>
+                API Key
+                <input
+                  type="password"
+                  autoComplete="off"
+                  placeholder={
+                    ai.ready ? "已保存，修改时请重新填写" : "仅保存在服务端"
+                  }
+                  required
+                  value={key}
+                  onChange={(e) => K(e.target.value)}
+                />
+              </label>
               <small>
-                兼容 Chat Completions，可填写任意接口地址，例如
-                https://api.openai.com/v1
+                使用 AI
+                时会将相关题目、作答或选定的导入内容发送给该服务，可能产生费用。
               </small>
-            </label>
-            <label>
-              模型名称
-              <input
-                required
-                placeholder="填写服务商提供的模型 ID"
-                value={model}
-                onChange={(e) => M(e.target.value)}
-              />
-            </label>
-            <label>
-              API Key
-              <input
-                type="password"
-                autoComplete="off"
-                placeholder={
-                  ai.ready ? "已保存，修改时请重新填写" : "仅保存在服务端"
-                }
-                required
-                value={key}
-                onChange={(e) => K(e.target.value)}
-              />
-            </label>
-            <small>
-              使用 AI
-              时会将相关题目、作答或选定的导入内容发送给该服务，可能产生费用。
-            </small>
-            <div className="row wrap">
-              <Button disabled={busy}>保存配置</Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!ai.ready || busy}
-                onClick={() => config("test")}
-              >
-                测试已存连接
-              </Button>
-              {ai.ready && !ai.shared && (
+              <div className="row wrap">
+                <Button disabled={busy}>保存配置</Button>
                 <Button
                   type="button"
-                  variant="ghost"
-                  onClick={() => confirm("移除个人密钥？") && config("clear")}
+                  variant="outline"
+                  disabled={!ai.ready || busy}
+                  onClick={() => config("test")}
                 >
-                  移除
+                  测试已存连接
                 </Button>
-              )}
-            </div>
-          </form>
-        </section>
+                {ai.ready && !ai.shared && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => confirm("移除个人密钥？") && config("clear")}
+                  >
+                    移除
+                  </Button>
+                )}
+              </div>
+            </form>
+          </section>
+        )}
         <small className="muted">当前版本：{APP_VERSION}</small>
       </div>
     </>

@@ -73,7 +73,7 @@ export function Chat({
   draft?: string;
   close?: () => void;
 }) {
-  const { ai, state: s } = useHome(),
+  const { ai, admin, state: s } = useHome(),
     key = q?.id || "general",
     history = s.chats[key] || [];
   const [text, T] = useState(""),
@@ -91,7 +91,8 @@ export function Chat({
   async function send(message: string) {
     if (!message.trim() || busy) return;
     if (!ai.ready) {
-      go("settings");
+      if (admin) go("admin");
+      else notify("站点 AI 尚未配置，请联系管理员");
       return;
     }
     const chats: Msg[] = [
@@ -188,10 +189,14 @@ export function Chat({
         ))}
         {!ai.ready && (
           <div className="hint">
-            尚未连接 AI。配置接口后就能即时提问，普通刷题不受影响。
-            <Button variant="outline" onClick={() => go("settings")}>
-              设置 AI 接口
-            </Button>
+            {admin
+              ? "尚未连接 AI。配置接口后就能即时提问，普通刷题不受影响。"
+              : "站点 AI 尚未配置，请联系管理员开启；普通刷题不受影响。"}
+            {admin && (
+              <Button variant="outline" onClick={() => go("admin")}>
+                前往配置 AI
+              </Button>
+            )}
           </div>
         )}
       </div>
