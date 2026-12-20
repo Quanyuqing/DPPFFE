@@ -31,7 +31,15 @@ import {
   SidebarContent,
 } from "./components/ui/sidebar";
 import { Home, Courses } from "./home";
-import { useHome, notify, refresh, start, go, stat } from "./store";
+import {
+  APP_VERSION,
+  useHome,
+  notify,
+  refresh,
+  start,
+  go,
+  stat,
+} from "./store";
 import { Popup, Wait } from "./common";
 import { Avatar } from "./art";
 import "./style.css";
@@ -292,6 +300,7 @@ function App() {
               </div>
               <ChevronRight size={16} />
             </button>
+            <small className="legal">DPPFFE {APP_VERSION}</small>
           </SidebarFooter>
         </aside>
       )}
@@ -362,7 +371,11 @@ function App() {
             </m.div>
           </Suspense>
         </main>
-        {!quiz && <footer className="mobileOnly">{h.site.name}</footer>}
+        {!quiz && (
+          <footer className="mobileOnly">
+            {h.site.name} · {APP_VERSION}
+          </footer>
+        )}
       </div>
       {!quiz && (
         <nav className="bottomNav">{mobile.map((n) => link(n, true))}</nav>

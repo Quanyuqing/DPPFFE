@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  APP_VERSION,
   api,
   notify,
   refresh,
@@ -927,6 +928,7 @@ export function Settings({
             </div>
           </form>
         </section>
+        <small className="muted">当前版本：{APP_VERSION}</small>
       </div>
     </>
   );

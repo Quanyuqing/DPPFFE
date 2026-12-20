@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { choiceAnswer, judgeAnswer } from "./aiImport";
+export const APP_VERSION = "v1.2.0";
 export const kinds = [
   "单选题",
   "多选题",
