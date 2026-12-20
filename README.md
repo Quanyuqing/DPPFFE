@@ -1,6 +1,6 @@
 # DPPFFE · 期末刷题
 
-**Whale Network Inc.** · Doing Practice Problems For Final Exams
+Doing Practice Problems For Final Exams
 
 一套给三四个同学自托管的复习工具。打开手机，点底部「刷题」就从上次那道题继续。无需每次重选课程，也不必先买 AI 服务。题库可共享，作答、笔记、收藏和对话各自独立。
 
@@ -154,4 +154,4 @@ Python 3.12，Node.js 24，推荐独立虚拟环境。先安装后端依赖 `pyt
 
 ## 许可
 
-[GPL-3.0](LICENSE) · [第三方声明](NOTICE.md) · Whale Network Inc.
+[GPL-3.0](LICENSE) · [第三方声明](NOTICE.md)

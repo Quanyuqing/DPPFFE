@@ -699,7 +699,6 @@ export function ResetPassword() {
       >
         退出登录
       </button>
-      <small>Whale Network Inc.</small>
     </div>
   );
 }
@@ -817,7 +816,6 @@ export function Login({
           返回体验
         </button>
       )}
-      <small>Whale Network Inc.</small>
     </div>
   );
 }

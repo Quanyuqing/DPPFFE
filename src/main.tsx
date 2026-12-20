@@ -118,8 +118,7 @@ function App() {
     quiz = page === "quiz",
     title = titles[page] || "首页";
   useEffect(() => {
-    document.title =
-      title + " · " + (h?.site.name || "DPPFFE") + " · Whale Network Inc.";
+    document.title = title + " · " + (h?.site.name || "DPPFFE");
     document
       .querySelector("link[rel=icon]")
       ?.setAttribute("href", h?.site.logo || "/icon.svg");
@@ -287,7 +286,6 @@ function App() {
               </div>
               <ChevronRight size={16} />
             </button>
-            <small className="legal">Whale Network Inc.</small>
           </SidebarFooter>
         </aside>
       )}
@@ -358,11 +356,7 @@ function App() {
             </m.div>
           </Suspense>
         </main>
-        {!quiz && (
-          <footer className="mobileOnly">
-            {h.site.name} · Whale Network Inc.
-          </footer>
-        )}
+        {!quiz && <footer className="mobileOnly">{h.site.name}</footer>}
       </div>
       {!quiz && (
         <nav className="bottomNav">{mobile.map((n) => link(n, true))}</nav>

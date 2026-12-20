@@ -11,7 +11,6 @@
     "test": "playwright test"
   },
   "keywords": [],
-  "author": "Whale Network Inc.",
   "license": "GPL-3.0-only",
   "type": "module",
   "private": true,
