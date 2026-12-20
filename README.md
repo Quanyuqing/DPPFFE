@@ -1,6 +1,6 @@
-# DPPFFE · 期末刷题
+# PreExam · 期末刷题
 
-Doing Practice Problems For Final Exams
+考前刷题与期末复习平台（基于 [fishyu-yu/DPPFFE](https://github.com/fishyu-yu/DPPFFE) 二次开发）
 
 一套给三四个同学自托管的复习工具。打开手机，点底部「刷题」就从上次那道题继续。无需每次重选课程，也不必先买 AI 服务。题库可共享，作答、笔记、收藏和对话各自独立。
 
@@ -14,7 +14,7 @@ Doing Practice Problems For Final Exams
 - **MD / Word / PDF 本地解析与代码块增强**：原生支持校对版 Markdown 试卷（`## 一、单选题`、`### 第 1 题`、`- A.` 列表选项、代码块保护、多列 Markdown 答案表与勘误解析自动匹配，以及 `操作题`/`改错题`/`编程题` 整块大题与文末参考答案关联）；Word（`.docx`）导入保留表格结构以识别表格形式答案；PDF/纯文本导入支持无序列表符号选项及空白分隔的多列答案表；编程题代码块采用等宽字体、不折行横向平滑滚动与完整 C 语法高亮，移动端输入关闭自动大写与拼写纠错。
 - **AI 识别与分模块策略增强**：管理后台「站点设置 → 全局 AI」支持按业务模块（**题库识别导入**、**补全答案与解析**、**刷题答疑对话**）分别配置模型名称与思考强度（`reasoning_effort`：关闭/极低/低/中/高），且修改模型或强度时留空 API Key 自动保留原密钥；AI 识别分段器支持 Markdown 标题与代码块边界保护（不截断代码块），自动附带长试卷文末参考答案与多列答案表（最高 12,000 字符），强化代码围栏保留与 `操作题`/`改错题` 映射，并兼容 `{"questions":[...]}` 返回结构。
 
-![DPPFFE 首页，含示例练习数据](docs/home.png)
+![PreExam 首页，含示例练习数据](docs/home.png)
 
 [手机刷题预览（浏览器模拟）](docs/mobile.png) · [桌面答题卡](docs/practice.png) · [CI 运行记录](https://github.com/Quanyuqing/DPPFFE/actions/workflows/ci.yml) · [第三方授权](NOTICE.md)
 

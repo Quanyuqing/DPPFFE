@@ -15,7 +15,7 @@ _EFFORTS = ("", "none", "minimal", "low", "medium", "high")
 _MODULES = ("parse", "solve", "chat")
 
 _COLUMNS = {
-    "site_name": "TEXT NOT NULL DEFAULT 'DPPFFE'",
+    "site_name": "TEXT NOT NULL DEFAULT 'PreExam'",
     "site_description": "TEXT NOT NULL DEFAULT ''",
     "announcement": "TEXT NOT NULL DEFAULT ''",
     "logo": "TEXT NOT NULL DEFAULT ''",

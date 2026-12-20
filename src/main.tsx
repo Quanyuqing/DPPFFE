@@ -126,7 +126,7 @@ function App() {
     quiz = page === "quiz",
     title = titles[page] || "首页";
   useEffect(() => {
-    document.title = title + " · " + (h?.site.name || "DPPFFE");
+    document.title = title + " · " + (h?.site.name || "PreExam");
     document
       .querySelector("link[rel=icon]")
       ?.setAttribute("href", h?.site.logo || "/icon.svg");
@@ -300,7 +300,9 @@ function App() {
               </div>
               <ChevronRight size={16} />
             </button>
-            <small className="legal">DPPFFE {APP_VERSION}</small>
+            <small className="legal">
+              {h.site.name || "PreExam"} {APP_VERSION}
+            </small>
           </SidebarFooter>
         </aside>
       )}

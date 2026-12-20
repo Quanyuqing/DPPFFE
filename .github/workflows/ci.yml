@@ -59,7 +59,7 @@ jobs:
         run: |
           BUILD_TARGET=prebuilt docker compose up --build --force-recreate --wait --wait-timeout 90
           curl -fsS http://127.0.0.1:8010/api/health
-          python -c 'import urllib.request; assert b"DPPFFE" in urllib.request.urlopen("http://127.0.0.1:8010/").read()'
+          python -c 'import urllib.request; assert b"PreExam" in urllib.request.urlopen("http://127.0.0.1:8010/").read()'
           python - <<'PY'
           import json, urllib.request
           with urllib.request.urlopen('http://127.0.0.1:8010/api/home') as response:
