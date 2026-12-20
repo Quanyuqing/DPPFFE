@@ -482,11 +482,14 @@ button.primaryCta {
   display: grid;
   grid-template-columns:
     minmax(160px, 1.55fr) minmax(100px, 1fr) minmax(64px, 0.75fr)
-    auto;
+    minmax(120px, auto);
   align-items: center;
   gap: 32px;
   padding: 17px 0;
   border-bottom: 1px solid var(--line);
+}
+.courseRow .actions {
+  justify-content: flex-end;
 }
 .courseTitle {
   display: flex;
@@ -1238,7 +1241,10 @@ textarea {
   }
   .courseRow {
     gap: 16px;
-    grid-template-columns: minmax(155px, 1.5fr) minmax(84px, 0.9fr) auto;
+    grid-template-columns: minmax(155px, 1.5fr) minmax(84px, 0.9fr) minmax(
+        120px,
+        auto
+      );
   }
   .rowTime {
     display: none;
