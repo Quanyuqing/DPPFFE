@@ -27,6 +27,8 @@ from .questions import (
     KINDS,
     InvalidQuestions,
     Question,
+    apply_paper_prefix,
+    detect_paper_label,
     extract,
     from_items,
     parse,
@@ -579,7 +581,12 @@ parse_lock = threading.Lock()
 
 
 @app.post("/api/import")
-def upload(file: UploadFile, raw_text: bool = False, u=Depends(auth)):
+def upload(
+    file: UploadFile,
+    raw_text: bool = False,
+    paper: str = "",
+    u=Depends(auth),
+):
     raw = file.file.read(8_000_001)
     check(len(raw) <= 8_000_000, "文件不能超过 8 MB")
     with parse_lock:
@@ -612,6 +619,15 @@ def upload(file: UploadFile, raw_text: bool = False, u=Depends(auth)):
                 1500 if (file.filename or "").lower().endswith(".json") else 500
             )
             check(0 < len(qs) <= max_questions, f"每次导入 1–{max_questions} 题")
+            label = paper.strip() or (
+                detect_paper_label(
+                    text if isinstance(text, str) else "", file.filename or ""
+                )
+                if not (file.filename or "").lower().endswith(".json")
+                else ""
+            )
+            if label:
+                apply_paper_prefix(qs, label)
             for q in qs:
                 q["id"] = uid()
             return qs

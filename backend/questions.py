@@ -287,6 +287,37 @@ MD_H2 = re.compile(r"^\s*##\s+(.+?)\s*$")
 MD_H3_Q = re.compile(r"^\s*###\s+(?:第\s*)?(\d+)\s*(?:[.、．)）]|题[：:]?)?\s*(.*)$")
 MD_OPTION_LINE = re.compile(r"^\s*(?:[-*+]\s+)?([A-H])[.、．)）:：]\s*(.+?)\s*$")
 MD_TABLE_SEP = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$")
+PAPER_LABEL = re.compile(
+    r"((?:20\d{2}\s*年?\s*)?(?:期末|期中|模拟|真题|练习|测试)?(?:试卷|模拟卷|真题卷|期末卷|期中卷|练习卷|样卷|套卷|真题)\s*[一二三四五六七八九十\dA-Za-z]*)"
+)
+
+
+def detect_paper_label(text="", filename=""):
+    first_h1 = ""
+    for line in (text or "").splitlines()[:15]:
+        s = line.strip()
+        if s.startswith("# "):
+            first_h1 = s[2:].strip()
+            break
+    for source in (first_h1, filename or ""):
+        m = PAPER_LABEL.search(source)
+        if m:
+            label = re.sub(r"\s+", "", m[1]).strip("·-_ ")
+            if label:
+                return label[:24]
+    return ""
+
+
+def apply_paper_prefix(questions, label):
+    label = str(label or "").strip()[:24]
+    if not label:
+        return questions
+    prefix = label + " / "
+    for q in questions:
+        ch = str(q.get("chapter") or "综合练习").strip()
+        if not ch.startswith(prefix):
+            q["chapter"] = (prefix + ch)[:80]
+    return questions
 
 
 def _clean_md_cell(value):

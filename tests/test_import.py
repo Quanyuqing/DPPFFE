@@ -386,3 +386,21 @@ int sum = 55;
 """
         qs2 = parse(pdf_like)
         self.assertEqual([q["answer"] for q in qs2], ["B", "A"])
+
+    def test_paper_label_detection_and_import_prefix(self):
+        from backend.questions import apply_paper_prefix, detect_paper_label
+
+        self.assertEqual(
+            detect_paper_label("# C 语言程序设计模拟考试（试卷一 · 校对完整版）\n", ""),
+            "试卷一",
+        )
+        self.assertEqual(
+            detect_paper_label("", "2025期末卷-校对版.md"),
+            "2025期末卷",
+        )
+        qs = [{"chapter": "一、单选题"}, {"chapter": "试卷一 / 二、操作题"}]
+        apply_paper_prefix(qs, "试卷一")
+        self.assertEqual(
+            [q["chapter"] for q in qs],
+            ["试卷一 / 一、单选题", "试卷一 / 二、操作题"],
+        )

@@ -74,17 +74,31 @@ export function Setup({ id, exam = false }: { id: string; exam?: boolean }) {
     </>
   );
 }
+function splitPaper(chapter: string): [string, string] {
+  const idx = chapter.indexOf(" / ");
+  return idx > 0
+    ? [chapter.slice(0, idx), chapter.slice(idx + 3)]
+    : ["", chapter];
+}
 function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
   const { state: s } = useHome(),
     [mode, M] = useState("顺序"),
+    [paper, P] = useState(""),
     [part, H] = useState(""),
     [type, T] = useState(""),
     [limit, L] = useState(0),
     [mins, V] = useState(45),
+    [keepOrder, K] = useState(false),
     [share, S] = useState(false);
-  const chapters = [...new Set(c.index.map((q) => q.chapter))],
-    types = [...new Set(c.index.map((q) => q.kind))];
-  const options = c.index.filter(
+  const papers = [
+    ...new Set(c.index.map((q) => splitPaper(q.chapter)[0]).filter(Boolean)),
+  ];
+  const scoped = paper
+    ? c.index.filter((q) => splitPaper(q.chapter)[0] === paper)
+    : c.index;
+  const chapters = [...new Set(scoped.map((q) => q.chapter))],
+    types = [...new Set(scoped.map((q) => q.kind))];
+  const options = scoped.filter(
     (q) =>
       (!part || q.chapter === part) &&
       (!type || type === q.kind) &&
@@ -95,13 +109,32 @@ function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
   const count = limit > 0 ? Math.min(limit, options.length) : options.length;
   const [weights, A] = useState(
     Object.fromEntries(
-      types.map((t) => [
+      [...new Set(c.index.map((q) => q.kind))].map((t) => [
         t,
         { n: c.index.filter((q) => q.kind === t).length, p: 5 },
       ]),
     ),
   );
-  const total = Object.values(weights).reduce((z, o) => z + o.n * o.p, 0);
+  function selectPaper(next: string) {
+    P(next);
+    H("");
+    const list = next
+      ? c.index.filter((q) => splitPaper(q.chapter)[0] === next)
+      : c.index;
+    const nextTypes = [...new Set(list.map((q) => q.kind))];
+    A(
+      Object.fromEntries(
+        nextTypes.map((t) => [
+          t,
+          { n: list.filter((q) => q.kind === t).length, p: weights[t]?.p || 5 },
+        ]),
+      ),
+    );
+  }
+  const total = types.reduce(
+    (z, t) => z + (weights[t]?.n || 0) * (weights[t]?.p || 5),
+    0,
+  );
   return (
     <div className="settingsBlock">
       <div className="listRow">
@@ -135,13 +168,36 @@ function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
             value={mode}
             onChange={M}
           />
+          {papers.length > 0 && (
+            <label>
+              试卷 / 分组
+              <select
+                value={paper}
+                onChange={(e) => selectPaper(e.target.value)}
+              >
+                <option value="">全部试卷（{c.count} 题）</option>
+                {papers.map((x) => {
+                  const n = c.index.filter(
+                    (q) => splitPaper(q.chapter)[0] === x,
+                  ).length;
+                  return (
+                    <option key={x} value={x}>
+                      {x}（{n} 题）
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          )}
           <div className="cols">
             <label>
               章节
               <select value={part} onChange={(e) => H(e.target.value)}>
                 <option value="">全部章节</option>
                 {chapters.map((x) => (
-                  <option key={x}>{x}</option>
+                  <option key={x} value={x}>
+                    {paper ? splitPaper(x)[1] : x}
+                  </option>
                 ))}
               </select>
             </label>
@@ -205,26 +261,60 @@ function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const ids = types.flatMap((t) =>
-              shuffle(c.index.filter((q) => q.kind === t))
-                .slice(0, weights[t].n)
-                .map((q) => q.id),
-            );
+            const ids = types.flatMap((t) => {
+              const pool = scoped.filter((q) => q.kind === t);
+              const picked = keepOrder ? pool : shuffle(pool);
+              return picked.slice(0, weights[t]?.n || 0).map((q) => q.id);
+            });
             start(
               c,
               build(
                 c,
-                "模拟考试",
+                paper ? `模拟考试 · ${paper}` : "模拟考试",
                 ids,
                 mins,
-                Object.fromEntries(types.map((t) => [t, weights[t].p])),
+                Object.fromEntries(types.map((t) => [t, weights[t]?.p || 5])),
               ),
             );
           }}
         >
           <p className="muted">
-            随机组卷，交卷后查看解析。主观题对照答案自评，不自动计分。
+            {paper
+              ? `按「${paper}」组卷，交卷后查看解析。主观题对照答案自评，不自动计分。`
+              : "随机组卷，交卷后查看解析。主观题对照答案自评，不自动计分。"}
           </p>
+          {papers.length > 0 && (
+            <label>
+              组卷范围
+              <select
+                value={paper}
+                onChange={(e) => {
+                  selectPaper(e.target.value);
+                  K(!!e.target.value);
+                }}
+              >
+                <option value="">全部试卷（跨卷随机抽题）</option>
+                {papers.map((x) => {
+                  const n = c.index.filter(
+                    (q) => splitPaper(q.chapter)[0] === x,
+                  ).length;
+                  return (
+                    <option key={x} value={x}>
+                      {x}（{n} 题）
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          )}
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={keepOrder}
+              onChange={(e) => K(e.target.checked)}
+            />
+            保持原卷顺序（不随机打乱）
+          </label>
           <label>
             时长（分钟）
             <input
@@ -252,13 +342,17 @@ function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
                   min={k === "n" ? 0 : 1}
                   required
                   max={
-                    k === "n" ? c.index.filter((q) => q.kind === t).length : 100
+                    k === "n" ? scoped.filter((q) => q.kind === t).length : 100
                   }
-                  value={weights[t][k]}
+                  value={weights[t]?.[k] ?? (k === "n" ? 0 : 5)}
                   onChange={(e) =>
                     A({
                       ...weights,
-                      [t]: { ...weights[t], [k]: +e.target.value },
+                      [t]: {
+                        n: weights[t]?.n || 0,
+                        p: weights[t]?.p || 5,
+                        [k]: +e.target.value,
+                      },
                     })
                   }
                 />

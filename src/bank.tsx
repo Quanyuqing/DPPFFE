@@ -209,6 +209,7 @@ function Workspace({
     [page, P] = useState(0),
     [upload, U] = useState(!manage),
     [aiRead, A] = useState(false),
+    [paper, Paper] = useState(""),
     [err, E] = useState("");
   const cancel = useRef(false);
   const missing = qs.filter((q) => !q.answer).length;
@@ -216,11 +217,12 @@ function Workspace({
     E(e instanceof Error ? e.message : "操作失败，请检查内容");
     notify(e);
   }
-  async function importRows(arr: unknown[]): Promise<Q[]> {
+  async function importRows(arr: unknown[], tag = ""): Promise<Q[]> {
     if (!arr.length) return [];
     const form = new FormData();
     form.set("file", new File([JSON.stringify(arr)], "parse.json"));
-    return api<Q[]>("import", form);
+    const qsParam = tag ? `?paper=${encodeURIComponent(tag)}` : "";
+    return api<Q[]>("import" + qsParam, form);
   }
   async function read(f?: File) {
     E("");
@@ -237,7 +239,7 @@ function Workspace({
         }
         if (source.image) {
           const res = await stream("parse", source);
-          rows = await importRows(parseAiArray(res));
+          rows = await importRows(parseAiArray(res), paper.trim());
         } else {
           const chunks = splitForAi(source.text || "");
           if (!chunks.length) throw Error("没有可识别的文字");
@@ -261,7 +263,7 @@ function Workspace({
                   last = v.length;
                   progress(` · 当前段已生成 ${v.length} 字`);
                 });
-                const part = await importRows(parseAiArray(res));
+                const part = await importRows(parseAiArray(res), paper.trim());
                 done[i] = part;
                 found += part.length;
               } catch (e) {
@@ -285,11 +287,15 @@ function Workspace({
       } else {
         const form = new FormData();
         form.set("file", f || new File([text], "paste.txt"));
-        rows = await api<Q[]>("import", form);
+        const qsParam = paper.trim()
+          ? `?paper=${encodeURIComponent(paper.trim())}`
+          : "";
+        rows = await api<Q[]>("import" + qsParam, form);
       }
       if (!name) N(f?.name.replace(/\.[^.]+$/, "") || "期末复习");
       set([...qs, ...rows]);
       T("");
+      Paper("");
       U(false);
       P(Math.floor(qs.length / 20));
       if (warning) E(warning);
@@ -427,6 +433,15 @@ function Workspace({
         </label>
         {upload && (
           <>
+            <label>
+              试卷 / 分组名（选填，用于同一门课导入多套试卷）
+              <input
+                placeholder="例如：试卷一（留空自动从标题或文件名识别）"
+                maxLength={24}
+                value={paper}
+                onChange={(e) => Paper(e.target.value)}
+              />
+            </label>
             <Dropzone
               className="drop"
               maxSize={8000000}
