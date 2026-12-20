@@ -823,26 +823,13 @@ export function Settings({
             }}
           />
         </label>
-        {admin && (
-          <div className="listRow wrap">
-            <div>
-              <strong>管理后台</strong>
-              <small className="block">
-                仅管理员可见 · 成员、全站题库、全局 AI 与备份
-              </small>
-            </div>
-            <Button variant="outline" onClick={() => go("admin")}>
-              进入后台
-            </Button>
-          </div>
-        )}
         <div className="mobileOnly flex-col items-start gap-2">
+          {admin && <RouteButton path="admin">管理后台</RouteButton>}
           <RouteButton path="stats">学习统计</RouteButton>
           <RouteButton path="tutor">问 AI</RouteButton>
           <RouteButton path="square">题库广场</RouteButton>
         </div>
         {!guest && <PasswordChange />}
-        <RouteButton path="login">切换账号</RouteButton>
         <section className="spaced">
           <h2>AI 接口</h2>
           <p className="muted my-3">
