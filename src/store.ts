@@ -341,11 +341,38 @@ export function start(c: Course, run?: Run) {
   const s = home.state;
   let r = run || current(c, s);
   if (!r) {
-    r = build(c);
-    r.pos = Math.max(
-      0,
-      c.index.findIndex((q) => !s.marks[q.id]),
-    );
+    const papers = [
+      ...new Set(
+        c.index
+          .map((q) => {
+            const idx = q.chapter.indexOf(" / ");
+            return idx > 0 ? q.chapter.slice(0, idx) : "";
+          })
+          .filter(Boolean),
+      ),
+    ];
+    if (papers.length > 1) {
+      const targetPaper =
+        papers.find((p) =>
+          c.index.some(
+            (q) => q.chapter.startsWith(p + " / ") && !s.marks[q.id],
+          ),
+        ) || papers[0];
+      const ids = c.index
+        .filter((q) => q.chapter.startsWith(targetPaper + " / "))
+        .map((q) => q.id);
+      r = build(c, `顺序 · ${targetPaper}`, ids);
+      r.pos = Math.max(
+        0,
+        ids.findIndex((id) => !s.marks[id]),
+      );
+    } else {
+      r = build(c);
+      r.pos = Math.max(
+        0,
+        c.index.findIndex((q) => !s.marks[q.id]),
+      );
+    }
   }
   if (!r.ids.length) {
     if (c.mine && !c.count) go("import/" + c.id);

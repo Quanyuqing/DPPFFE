@@ -81,18 +81,24 @@ function splitPaper(chapter: string): [string, string] {
     : ["", chapter];
 }
 function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
-  const { state: s } = useHome(),
-    [mode, M] = useState("顺序"),
-    [paper, P] = useState(""),
+  const { state: s } = useHome();
+  const papers = [
+    ...new Set(c.index.map((q) => splitPaper(q.chapter)[0]).filter(Boolean)),
+  ];
+  const defaultPaper =
+    papers.length > 0
+      ? papers.find((p) =>
+          c.index.some((q) => splitPaper(q.chapter)[0] === p && !s.marks[q.id]),
+        ) || papers[0]
+      : "";
+  const [mode, M] = useState("顺序"),
+    [paper, P] = useState(defaultPaper),
     [part, H] = useState(""),
     [type, T] = useState(""),
     [limit, L] = useState(0),
     [mins, V] = useState(45),
-    [keepOrder, K] = useState(false),
+    [keepOrder, K] = useState(!!defaultPaper),
     [share, S] = useState(false);
-  const papers = [
-    ...new Set(c.index.map((q) => splitPaper(q.chapter)[0]).filter(Boolean)),
-  ];
   const scoped = paper
     ? c.index.filter((q) => splitPaper(q.chapter)[0] === paper)
     : c.index;
@@ -111,7 +117,7 @@ function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
     Object.fromEntries(
       [...new Set(c.index.map((q) => q.kind))].map((t) => [
         t,
-        { n: c.index.filter((q) => q.kind === t).length, p: 5 },
+        { n: scoped.filter((q) => q.kind === t).length, p: 5 },
       ]),
     ),
   );

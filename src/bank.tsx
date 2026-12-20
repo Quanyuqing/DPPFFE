@@ -32,6 +32,53 @@ import {
   type Q,
   type Full,
 } from "./store";
+function normStemKey(q: Q) {
+  const s = q.stem
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(
+      /[`*_~>\s\u3000，。、；：？！,.!?;:（）()【】[\]“”"'‘’\-—_]+/g,
+      "",
+    );
+  return s;
+}
+function mergeDuplicate(prev: Q, next: Q): Q {
+  return {
+    ...prev,
+    options:
+      prev.options.length >= next.options.length ? prev.options : next.options,
+    answer: prev.answer || next.answer,
+    explanation:
+      prev.explanation.length >= next.explanation.length
+        ? prev.explanation
+        : next.explanation,
+    pitfall: prev.pitfall || next.pitfall,
+    source: prev.answer ? prev.source : next.answer ? next.source : prev.source,
+  };
+}
+function dedupeAppend(existing: Q[], incoming: Q[]) {
+  const out = existing.slice();
+  const byKey = new Map<string, number>();
+  out.forEach((q, idx) => {
+    const k = normStemKey(q);
+    if (k.length >= 6 && !byKey.has(k)) byKey.set(k, idx);
+  });
+  let added = 0;
+  let dupes = 0;
+  for (const q of incoming) {
+    const k = normStemKey(q);
+    if (k.length >= 6 && byKey.has(k)) {
+      const idx = byKey.get(k)!;
+      out[idx] = mergeDuplicate(out[idx], q);
+      dupes++;
+    } else {
+      if (k.length >= 6) byKey.set(k, out.length);
+      out.push(q);
+      added++;
+    }
+  }
+  return { merged: out, added, dupes };
+}
 async function compressImageIfNeeded(file: File): Promise<File> {
   const isImg =
     file.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(file.name);
@@ -384,14 +431,15 @@ function Workspace({
             : "期末复习",
         );
       }
-      set([...qs, ...collected]);
+      const { merged, added, dupes } = dedupeAppend(qs, collected);
+      set(merged);
       T("");
       Paper("");
       U(false);
       P(Math.floor(qs.length / 20));
       if (warnings.length) E(warnings.join("；"));
       notify(
-        `已识别 ${collected.length} 道题${list.length > 1 ? `（来自 ${list.length} 个文件）` : ""}，请核对答案`,
+        `已导入 ${added} 道新题${dupes ? `（自动去重合并 ${dupes} 道重复题）` : ""}${list.length > 1 ? ` · 共 ${list.length} 个文件` : ""}，请核对答案`,
       );
     } catch (e) {
       fail(e);
