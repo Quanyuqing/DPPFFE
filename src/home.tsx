@@ -24,6 +24,9 @@ import {
   api,
   go,
   stat,
+  coursePapers,
+  paperStat,
+  startPaper,
   today,
   change,
   pct,
@@ -91,6 +94,16 @@ export function Home() {
         </Empty>
       </>
     );
+  const allPapers = sorted.flatMap((course) =>
+    coursePapers(course).map((p) => ({
+      course,
+      paper: p,
+      st: paperStat(course, s, p),
+    })),
+  );
+  const donePapers = allPapers.filter(
+    ({ st }) => st.total > 0 && st.n === st.total,
+  ).length;
   const tasks = [
       `完成 ${s.goal} 道练习`,
       wrong ? `复习 ${wrong} 道错题` : "回顾今天的练习",
@@ -152,47 +165,93 @@ export function Home() {
       </section>
       <div className="lower">
         <section>
-          <div className="sectionHead">
-            <h2>今日任务</h2>
-            <small>
-              {tasks.filter((_, i) => done.includes(String(i))).length} / 3
-            </small>
-          </div>
-          {tasks.map((t, i) => {
-            const k = String(i),
-              yes = done.includes(k);
-            return (
-              <div className="task" key={i}>
-                <button
-                  role="checkbox"
-                  aria-checked={yes}
-                  className={yes ? "done" : ""}
-                  onClick={() =>
-                    change({
-                      tasks: {
-                        ...s.tasks,
-                        [d]: yes ? done.filter((x) => x !== k) : [...done, k],
-                      },
-                    })
-                  }
-                >
-                  <i>{yes && <Check size={14} />}</i>
-                  {t}
-                </button>
-                <button
-                  className="icon"
-                  aria-label={"打开：" + t}
-                  onClick={() =>
-                    i === 1
-                      ? go(wrong ? "review" : "stats")
-                      : start(i === 2 ? sorted[1] || c : c)
-                  }
-                >
-                  <ChevronRight />
-                </button>
+          {allPapers.length > 0 ? (
+            <>
+              <div className="sectionHead">
+                <h2>套卷进度</h2>
+                <small>
+                  已完成 {donePapers} / {allPapers.length} 套
+                </small>
               </div>
-            );
-          })}
+              <div className="paperList">
+                {allPapers.slice(0, 6).map(({ course, paper, st }) => {
+                  const doneAll = st.total > 0 && st.n === st.total;
+                  return (
+                    <div className="paperCard compact" key={course.id + paper}>
+                      <div className="min-w-0">
+                        <div className="row wrap">
+                          <strong className="truncate">
+                            {course.name} · {paper}
+                          </strong>
+                          <small>
+                            {st.n} / {st.total} 题
+                          </small>
+                        </div>
+                        <Line n={st.n} total={st.total} />
+                      </div>
+                      <Button
+                        size="sm"
+                        variant={doneAll ? "outline" : "default"}
+                        onClick={() => startPaper(course, paper, doneAll)}
+                      >
+                        {doneAll
+                          ? "重刷"
+                          : st.activeRun || st.n > 0
+                            ? "继续"
+                            : "开始"}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="sectionHead">
+                <h2>今日任务</h2>
+                <small>
+                  {tasks.filter((_, i) => done.includes(String(i))).length} / 3
+                </small>
+              </div>
+              {tasks.map((t, i) => {
+                const k = String(i),
+                  yes = done.includes(k);
+                return (
+                  <div className="task" key={i}>
+                    <button
+                      role="checkbox"
+                      aria-checked={yes}
+                      className={yes ? "done" : ""}
+                      onClick={() =>
+                        change({
+                          tasks: {
+                            ...s.tasks,
+                            [d]: yes
+                              ? done.filter((x) => x !== k)
+                              : [...done, k],
+                          },
+                        })
+                      }
+                    >
+                      <i>{yes && <Check size={14} />}</i>
+                      {t}
+                    </button>
+                    <button
+                      className="icon"
+                      aria-label={"打开：" + t}
+                      onClick={() =>
+                        i === 1
+                          ? go(wrong ? "review" : "stats")
+                          : start(i === 2 ? sorted[1] || c : c)
+                      }
+                    >
+                      <ChevronRight />
+                    </button>
+                  </div>
+                );
+              })}
+            </>
+          )}
         </section>
         <section>
           <div className="sectionHead">

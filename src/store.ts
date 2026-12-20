@@ -51,6 +51,7 @@ export interface Run {
   cid: string;
   rev: number;
   mode: string;
+  paper?: string;
   ids: string[];
   pos: number;
   res: Record<string, Result>;
@@ -76,6 +77,7 @@ interface State {
   favs: string[];
   notes: Record<string, string>;
   runs: Record<string, Run>;
+  paperRuns?: Record<string, Run>;
   days: Record<string, { n: number; right: number }>;
   tasks: Record<string, string[]>;
   chats: Record<string, Msg[]>;
@@ -310,17 +312,72 @@ export function current(c: Course, s: State) {
   const run = s.runs[c.id];
   return run?.rev === c.rev && !run.finished ? run : undefined;
 }
+export function coursePapers(c: Course) {
+  return [
+    ...new Set(
+      c.index
+        .map((q) => {
+          const idx = q.chapter.indexOf(" / ");
+          return idx > 0 ? q.chapter.slice(0, idx) : "";
+        })
+        .filter(Boolean),
+    ),
+  ];
+}
+export function paperStat(c: Course, s: State, paper: string) {
+  const items = c.index.filter((q) => q.chapter.startsWith(paper + " / "));
+  const marks = items.map((q) => s.marks[q.id]).filter(Boolean);
+  const pr = s.paperRuns?.[`${c.id}::${paper}`];
+  const activeRun = pr?.rev === c.rev && !pr.finished ? pr : undefined;
+  return {
+    total: items.length,
+    n: marks.length,
+    right: marks.filter((m) => m.ok).length,
+    wrong: marks.filter((m) => !m.ok).length,
+    activeRun,
+    ids: items.map((q) => q.id),
+  };
+}
+export function startPaper(c: Course, paper: string, restart = false) {
+  const s = home.state;
+  const info = paperStat(c, s, paper);
+  if (!info.ids.length) {
+    notify("该试卷暂无题目");
+    return;
+  }
+  let r = !restart ? info.activeRun : undefined;
+  if (!r) {
+    r = build(c, `顺序 · ${paper}`, info.ids);
+    r.paper = paper;
+    r.pos = restart
+      ? 0
+      : Math.max(
+          0,
+          info.ids.findIndex((id) => !s.marks[id]),
+        );
+  }
+  if (
+    current(c, s)?.end &&
+    !confirm("开始新练习将替换进行中的模拟考试，确定继续？")
+  )
+    return;
+  const paperRuns = { ...(s.paperRuns || {}), [`${c.id}::${paper}`]: r };
+  change({ last: c.id, runs: { ...s.runs, [c.id]: r }, paperRuns });
+  go("quiz/" + c.id);
+}
 export function build(
   c: Course,
   mode = "顺序",
   ids = c.index.map((i) => i.id),
   minutes = 0,
   points?: Record<string, number>,
+  paper?: string,
 ): Run {
   return {
     cid: c.id,
     rev: c.rev,
     mode,
+    paper,
     ids,
     pos: 0,
     res: {},
@@ -341,31 +398,15 @@ export function start(c: Course, run?: Run) {
   const s = home.state;
   let r = run || current(c, s);
   if (!r) {
-    const papers = [
-      ...new Set(
-        c.index
-          .map((q) => {
-            const idx = q.chapter.indexOf(" / ");
-            return idx > 0 ? q.chapter.slice(0, idx) : "";
-          })
-          .filter(Boolean),
-      ),
-    ];
-    if (papers.length > 1) {
+    const papers = coursePapers(c);
+    if (papers.length > 0) {
       const targetPaper =
-        papers.find((p) =>
-          c.index.some(
-            (q) => q.chapter.startsWith(p + " / ") && !s.marks[q.id],
-          ),
-        ) || papers[0];
-      const ids = c.index
-        .filter((q) => q.chapter.startsWith(targetPaper + " / "))
-        .map((q) => q.id);
-      r = build(c, `顺序 · ${targetPaper}`, ids);
-      r.pos = Math.max(
-        0,
-        ids.findIndex((id) => !s.marks[id]),
-      );
+        papers.find((p) => {
+          const st = paperStat(c, s, p);
+          return st.n < st.total;
+        }) || papers[0];
+      startPaper(c, targetPaper);
+      return;
     } else {
       r = build(c);
       r.pos = Math.max(

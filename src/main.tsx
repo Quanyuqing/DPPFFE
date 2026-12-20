@@ -114,7 +114,7 @@ function App() {
     [dark, D] = useState(localStorage.theme === "dark"),
     [fold, F] = useState(false),
     [err, E] = useState("");
-  const [, page = "home", id] = hash.split("/"),
+  const [, page = "home", id, sub] = hash.split("/"),
     quiz = page === "quiz",
     title = titles[page] || "首页";
   useEffect(() => {
@@ -208,7 +208,13 @@ function App() {
         return <Courses square={page === "square"} />;
       case "setup":
       case "exam":
-        return <Setup id={id} exam={page === "exam"} />;
+        return (
+          <Setup
+            id={id}
+            exam={page === "exam"}
+            initialPaper={sub ? decodeURIComponent(sub) : ""}
+          />
+        );
       case "favorites":
       case "notes":
       case "review":

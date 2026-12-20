@@ -11,6 +11,7 @@ import {
   Check,
   X,
   Clock3,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   useHome,
@@ -146,7 +147,15 @@ function Player({ c, r }: { c: Full; r: Run }) {
     exam ? x.draft : x.done,
   ).length;
   function update(p: Partial<Run>, extra: Parameters<typeof change>[0] = {}) {
-    change({ ...extra, runs: { ...s.runs, [c.id]: { ...r, ...p } } });
+    const nextRun = { ...r, ...p };
+    const paperRuns = nextRun.paper
+      ? { ...(s.paperRuns || {}), [`${c.id}::${nextRun.paper}`]: nextRun }
+      : s.paperRuns;
+    change({
+      ...extra,
+      runs: { ...s.runs, [c.id]: nextRun },
+      ...(paperRuns ? { paperRuns } : {}),
+    });
   }
   function put(o: Partial<Result>, extra: Parameters<typeof change>[0] = {}) {
     update({ res: { ...r.res, [id]: { ...a, ...o } } }, extra);
@@ -447,6 +456,14 @@ function Player({ c, r }: { c: Full; r: Run }) {
           </button>
           <div className="row">
             {exam && <Timer end={r.end!} finish={finish} />}
+            <button
+              className="icon"
+              title="选卷与练习设置"
+              aria-label="选卷与练习设置"
+              onClick={() => go("setup/" + c.id)}
+            >
+              <SlidersHorizontal />
+            </button>
             <button className="icon" title="答题卡" onClick={() => P("grid")}>
               <Grid2x2 />
             </button>

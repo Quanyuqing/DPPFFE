@@ -32,6 +32,9 @@ import {
   pct,
   stat,
   chapterStats,
+  coursePapers,
+  paperStat,
+  startPaper,
   streak,
   build,
   start,
@@ -44,7 +47,15 @@ import {
 import { Button, Tabs, Empty, Line, Share, RouteButton } from "./common";
 import { TrendBlock } from "./home";
 import { Subject } from "./art";
-export function Setup({ id, exam = false }: { id: string; exam?: boolean }) {
+export function Setup({
+  id,
+  exam = false,
+  initialPaper = "",
+}: {
+  id: string;
+  exam?: boolean;
+  initialPaper?: string;
+}) {
   const { courses, state: s } = useHome(),
     [which, W] = useState(id || s.last || courses[0]?.id);
   const c = courses.find((x) => x.id === which) || courses[0];
@@ -57,7 +68,7 @@ export function Setup({ id, exam = false }: { id: string; exam?: boolean }) {
   return (
     <>
       <div className="pageHead">
-        <h1>{exam ? "模拟考试" : "练习设置"}</h1>
+        <h1>{exam ? "模拟考试" : "课程练习"}</h1>
         <select
           aria-label="选择课程"
           value={c.id}
@@ -70,7 +81,12 @@ export function Setup({ id, exam = false }: { id: string; exam?: boolean }) {
           ))}
         </select>
       </div>
-      <SetupBody key={c.id} c={c} exam={exam} />
+      <SetupBody
+        key={c.id + "::" + initialPaper}
+        c={c}
+        exam={exam}
+        initialPaper={initialPaper}
+      />
     </>
   );
 }
@@ -80,17 +96,26 @@ function splitPaper(chapter: string): [string, string] {
     ? [chapter.slice(0, idx), chapter.slice(idx + 3)]
     : ["", chapter];
 }
-function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
+function SetupBody({
+  c,
+  exam,
+  initialPaper = "",
+}: {
+  c: Course;
+  exam: boolean;
+  initialPaper?: string;
+}) {
   const { state: s } = useHome();
-  const papers = [
-    ...new Set(c.index.map((q) => splitPaper(q.chapter)[0]).filter(Boolean)),
-  ];
+  const papers = coursePapers(c);
   const defaultPaper =
-    papers.length > 0
-      ? papers.find((p) =>
-          c.index.some((q) => splitPaper(q.chapter)[0] === p && !s.marks[q.id]),
-        ) || papers[0]
-      : "";
+    initialPaper && papers.includes(initialPaper)
+      ? initialPaper
+      : papers.length > 0
+        ? papers.find((p) => {
+            const info = paperStat(c, s, p);
+            return info.n < info.total;
+          }) || papers[0]
+        : "";
   const [mode, M] = useState("顺序"),
     [paper, P] = useState(defaultPaper),
     [part, H] = useState(""),
@@ -98,6 +123,7 @@ function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
     [limit, L] = useState(0),
     [mins, V] = useState(45),
     [keepOrder, K] = useState(!!defaultPaper),
+    [showCustom, SC] = useState(papers.length === 0),
     [share, S] = useState(false);
   const scoped = paper
     ? c.index.filter((q) => splitPaper(q.chapter)[0] === paper)
@@ -169,99 +195,210 @@ function SetupBody({ c, exam }: { c: Course; exam: boolean }) {
       </div>
       {!exam ? (
         <>
-          <Tabs
-            items={["顺序", "未刷", "随机", "背题", "错题", "收藏"]}
-            value={mode}
-            onChange={M}
-          />
           {papers.length > 0 && (
-            <label>
-              试卷 / 分组
-              <select
-                value={paper}
-                onChange={(e) => selectPaper(e.target.value)}
-              >
-                <option value="">全部试卷（{c.count} 题）</option>
-                {papers.map((x) => {
-                  const n = c.index.filter(
-                    (q) => splitPaper(q.chapter)[0] === x,
-                  ).length;
+            <section className="paperSection">
+              <div className="sectionHead">
+                <h2>套卷清单</h2>
+                <small>
+                  已完成{" "}
+                  {
+                    papers.filter((p) => {
+                      const st = paperStat(c, s, p);
+                      return st.total > 0 && st.n === st.total;
+                    }).length
+                  }{" "}
+                  / {papers.length} 套 · 每套独立记录进度
+                </small>
+              </div>
+              <div className="paperList">
+                {papers.map((p) => {
+                  const st = paperStat(c, s, p);
+                  const doneAll = st.total > 0 && st.n === st.total;
                   return (
-                    <option key={x} value={x}>
-                      {x}（{n} 题）
-                    </option>
+                    <div key={p} className="paperCard">
+                      <div className="min-w-0">
+                        <div className="row wrap">
+                          <strong className="truncate">{p}</strong>
+                          <small>
+                            {doneAll
+                              ? `已完成 · 掌握 ${pct(st.right, st.n)}`
+                              : st.n > 0 || st.activeRun
+                                ? `已答 ${st.n} / ${st.total} 题 · 掌握 ${pct(st.right, st.n)}`
+                                : `未开始 · ${st.total} 题`}
+                            {st.wrong > 0 ? ` · 错 ${st.wrong}` : ""}
+                          </small>
+                        </div>
+                        <Line n={st.n} total={st.total} />
+                      </div>
+                      <div className="row shrink-0">
+                        <Button
+                          size="sm"
+                          variant={doneAll ? "outline" : "default"}
+                          onClick={() => startPaper(c, p, doneAll)}
+                        >
+                          {doneAll
+                            ? "重刷"
+                            : st.activeRun || st.n > 0
+                              ? "继续"
+                              : "开始"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            go("exam/" + c.id + "/" + encodeURIComponent(p))
+                          }
+                        >
+                          模考
+                        </Button>
+                      </div>
+                    </div>
                   );
                 })}
-              </select>
-            </label>
+              </div>
+              <div className="row wrap mt-3">
+                {stat(c, s).wrong > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      start(
+                        c,
+                        build(
+                          c,
+                          "错题",
+                          c.index
+                            .filter((q) => s.marks[q.id]?.ok === false)
+                            .map((q) => q.id),
+                        ),
+                      )
+                    }
+                  >
+                    本课错题专练（{stat(c, s).wrong} 题）
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => SC(!showCustom)}
+                >
+                  {showCustom ? "收起自定义筛选" : "自定义筛选 / 跨卷混刷"}
+                  {showCustom ? (
+                    <ChevronDown size={15} />
+                  ) : (
+                    <ChevronRight size={15} />
+                  )}
+                </Button>
+              </div>
+            </section>
           )}
-          <div className="cols">
-            <label>
-              章节
-              <select value={part} onChange={(e) => H(e.target.value)}>
-                <option value="">全部章节</option>
-                {chapters.map((x) => (
-                  <option key={x} value={x}>
-                    {paper ? splitPaper(x)[1] : x}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              题型
-              <select value={type} onChange={(e) => T(e.target.value)}>
-                <option value="">全部题型</option>
-                {types.map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="cols">
-            <label>
-              本轮题数
-              <select value={limit} onChange={(e) => L(Number(e.target.value))}>
-                <option value={0}>全部（{options.length} 题）</option>
-                {[10, 20, 30, 50].map((n) => (
-                  <option key={n} value={n}>
-                    最多 {n} 题
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              考试日期
-              <input
-                type="date"
-                value={s.dates[c.id] || ""}
-                onChange={(e) =>
-                  change({ dates: { ...s.dates, [c.id]: e.target.value } })
-                }
+          {showCustom && (
+            <>
+              <Tabs
+                items={["顺序", "未刷", "随机", "背题", "错题", "收藏"]}
+                value={mode}
+                onChange={M}
               />
-            </label>
-          </div>
-          <div className="row wrap">
-            <Button
-              onClick={() => {
-                const ordered = mode === "随机" ? shuffle(options) : options;
-                const picked = limit > 0 ? ordered.slice(0, limit) : ordered;
-                start(
-                  c,
-                  build(
-                    c,
-                    mode,
-                    picked.map((q) => q.id),
-                  ),
-                );
-              }}
-            >
-              开始{mode === "背题" ? "背题" : "练习"} · {count} 题
-              <ArrowRight />
-            </Button>
-            <Button variant="outline" onClick={() => go("exam/" + c.id)}>
-              模拟考试
-            </Button>
-          </div>
+              {papers.length > 0 && (
+                <label>
+                  试卷 / 分组
+                  <select
+                    value={paper}
+                    onChange={(e) => selectPaper(e.target.value)}
+                  >
+                    <option value="">全部试卷（{c.count} 题）</option>
+                    {papers.map((x) => {
+                      const n = c.index.filter(
+                        (q) => splitPaper(q.chapter)[0] === x,
+                      ).length;
+                      return (
+                        <option key={x} value={x}>
+                          {x}（{n} 题）
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              )}
+              <div className="cols">
+                <label>
+                  章节
+                  <select value={part} onChange={(e) => H(e.target.value)}>
+                    <option value="">全部章节</option>
+                    {chapters.map((x) => (
+                      <option key={x} value={x}>
+                        {paper ? splitPaper(x)[1] : x}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  题型
+                  <select value={type} onChange={(e) => T(e.target.value)}>
+                    <option value="">全部题型</option>
+                    {types.map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="cols">
+                <label>
+                  本轮题数
+                  <select
+                    value={limit}
+                    onChange={(e) => L(Number(e.target.value))}
+                  >
+                    <option value={0}>全部（{options.length} 题）</option>
+                    {[10, 20, 30, 50].map((n) => (
+                      <option key={n} value={n}>
+                        最多 {n} 题
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  考试日期
+                  <input
+                    type="date"
+                    value={s.dates[c.id] || ""}
+                    onChange={(e) =>
+                      change({ dates: { ...s.dates, [c.id]: e.target.value } })
+                    }
+                  />
+                </label>
+              </div>
+              <div className="row wrap">
+                <Button
+                  onClick={() => {
+                    const ordered =
+                      mode === "随机" ? shuffle(options) : options;
+                    const picked =
+                      limit > 0 ? ordered.slice(0, limit) : ordered;
+                    start(
+                      c,
+                      build(
+                        c,
+                        paper ? `${mode} · ${paper}` : mode,
+                        picked.map((q) => q.id),
+                        0,
+                        undefined,
+                        paper && mode === "顺序" && !part && !type && !limit
+                          ? paper
+                          : undefined,
+                      ),
+                    );
+                  }}
+                >
+                  开始{mode === "背题" ? "背题" : "练习"} · {count} 题
+                  <ArrowRight />
+                </Button>
+                <Button variant="outline" onClick={() => go("exam/" + c.id)}>
+                  模拟考试
+                </Button>
+              </div>
+            </>
+          )}
         </>
       ) : (
         <form

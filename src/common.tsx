@@ -9,10 +9,18 @@ import {
   start,
   stat,
   current,
+  coursePapers,
   type Course,
   type Full,
 } from "./store";
-import { BookOpen, ChevronRight, Share2, Copy, Check } from "lucide-react";
+import {
+  BookOpen,
+  ChevronRight,
+  Share2,
+  Copy,
+  Check,
+  ListChecks,
+} from "lucide-react";
 import { Subject } from "./art";
 export { Button };
 export function Popup({
@@ -143,7 +151,8 @@ export function CourseRow({ c, home = false }: { c: Course; home?: boolean }) {
   const { state: s } = useHome(),
     [share, set] = useState(false);
   const a = stat(c, s),
-    r = current(c, s);
+    r = current(c, s),
+    papers = coursePapers(c);
   const item =
     c.index.find((q) => q.id === r?.ids[r.pos]) ||
     c.index.find((q) => !s.marks[q.id]) ||
@@ -157,8 +166,14 @@ export function CourseRow({ c, home = false }: { c: Course; home?: boolean }) {
           <strong>{c.name}</strong>
           <small>
             {home
-              ? item?.chapter || "尚未添加题目"
-              : (c.description || "自建课程") + " · " + c.count + " 题"}
+              ? papers.length > 0
+                ? `共 ${papers.length} 套卷 · ${r?.paper ? `进行中：${r.paper}` : item?.chapter || "按套卷练习"}`
+                : item?.chapter || "尚未添加题目"
+              : (c.description || "自建课程") +
+                (papers.length > 0 ? ` · ${papers.length} 套卷` : "") +
+                " · " +
+                c.count +
+                " 题"}
           </small>
         </div>
       </button>
@@ -180,6 +195,16 @@ export function CourseRow({ c, home = false }: { c: Course; home?: boolean }) {
           : "未练习"}
       </small>
       <div className="row actions">
+        {papers.length > 0 && (
+          <button
+            className="icon"
+            title="选择试卷"
+            aria-label="选择试卷"
+            onClick={() => go("setup/" + c.id)}
+          >
+            <ListChecks />
+          </button>
+        )}
         <Button variant="outline" size="sm" onClick={() => start(c)}>
           {!c.count ? "导入" : t ? "继续" : "开始"}
           <ChevronRight />

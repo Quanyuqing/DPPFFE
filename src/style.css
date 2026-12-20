@@ -1820,6 +1820,28 @@ textarea {
   flex-direction: column;
   gap: 12px;
 }
+.paperList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.paperCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.paperCard.compact {
+  padding: 10px 12px;
+}
+.paperCard .progress {
+  margin-top: 8px;
+  height: 3px;
+}
 .chapterRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
