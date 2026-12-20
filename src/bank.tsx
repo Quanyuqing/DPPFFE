@@ -32,6 +32,36 @@ import {
   type Q,
   type Full,
 } from "./store";
+async function compressImageIfNeeded(file: File): Promise<File> {
+  const isImg =
+    file.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(file.name);
+  if (!isImg || file.size <= 2_500_000) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const maxSide = 2200;
+    const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      bmp.close();
+      return file;
+    }
+    ctx.drawImage(bmp, 0, 0, w, h);
+    bmp.close();
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.85),
+    );
+    if (!blob || blob.size >= file.size) return file;
+    const baseName = file.name.replace(/\.[^.]+$/, "");
+    return new File([blob], baseName + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+}
 const blank = (): Q => ({
   id: "tmp" + Math.random().toString(36).slice(2),
   stem: "",
@@ -209,7 +239,9 @@ function Workspace({
     [page, P] = useState(0),
     [upload, U] = useState(!manage),
     [aiRead, A] = useState(false),
+    [batchMode, BM] = useState<"separate" | "merge">("separate"),
     [paper, Paper] = useState(""),
+    [paperFilter, PF] = useState(""),
     [err, E] = useState("");
   const cancel = useRef(false);
   const missing = qs.filter((q) => !q.answer).length;
@@ -224,82 +256,143 @@ function Workspace({
     const qsParam = tag ? `?paper=${encodeURIComponent(tag)}` : "";
     return api<Q[]>("import" + qsParam, form);
   }
-  async function read(f?: File) {
+  async function readOne(
+    f?: File,
+    tag = "",
+    fileNote = "",
+  ): Promise<{ rows: Q[]; warning: string }> {
+    let rows: Q[] = [];
+    let warning = "";
+    const uploadFile = f ? await compressImageIfNeeded(f) : undefined;
+    if (aiRead) {
+      let source: { text?: string; image?: string } = { text };
+      if (uploadFile) {
+        const doc = new FormData();
+        doc.set("file", uploadFile);
+        source = await api("import?raw_text=true", doc);
+      }
+      if (source.image) {
+        const res = await stream("parse", source);
+        rows = await importRows(parseAiArray(res), tag);
+      } else {
+        const chunks = splitForAi(source.text || "");
+        if (!chunks.length) throw Error("没有可识别的文字");
+        const done: Q[][] = [];
+        const failures: string[] = [];
+        let next = 0;
+        let finished = 0;
+        let found = 0;
+        const progress = (extra = "") =>
+          B(
+            `${fileNote}AI 识别中 · 已完成 ${finished}/${chunks.length} 段 · 已识别 ${found} 题${extra}`,
+          );
+        const worker = async () => {
+          while (next < chunks.length) {
+            const i = next++;
+            progress();
+            let last = 0;
+            try {
+              const res = await stream("parse", { text: chunks[i] }, (v) => {
+                if (v.length - last < 80) return;
+                last = v.length;
+                progress(` · 当前段已生成 ${v.length} 字`);
+              });
+              const part = await importRows(parseAiArray(res), tag);
+              done[i] = part;
+              found += part.length;
+            } catch (e) {
+              failures.push(
+                `第 ${i + 1} 段：${e instanceof Error ? e.message : e}`,
+              );
+            } finally {
+              finished++;
+              if (finished < chunks.length) progress();
+            }
+          }
+        };
+        await Promise.all(
+          Array.from({ length: Math.min(AI_WORKERS, chunks.length) }, worker),
+        );
+        rows = done.flat();
+        if (!rows.length) throw Error(failures[0] || "AI 没有识别出题目");
+        if (failures.length)
+          warning = `部分内容未识别成功：${failures.join("；")}。已保留 ${rows.length} 题，可重新导入缺失部分。`;
+      }
+    } else {
+      const form = new FormData();
+      form.set("file", uploadFile || new File([text], "paste.txt"));
+      const qsParam = tag ? `?paper=${encodeURIComponent(tag)}` : "";
+      rows = await api<Q[]>("import" + qsParam, form);
+    }
+    return { rows, warning };
+  }
+  async function read(files?: File[]) {
     E("");
     B("识别中…");
     try {
-      let rows: Q[] = [];
-      let warning = "";
-      if (aiRead) {
-        let source: { text?: string; image?: string } = { text };
-        if (f) {
-          const doc = new FormData();
-          doc.set("file", f);
-          source = await api("import?raw_text=true", doc);
-        }
-        if (source.image) {
-          const res = await stream("parse", source);
-          rows = await importRows(parseAiArray(res), paper.trim());
-        } else {
-          const chunks = splitForAi(source.text || "");
-          if (!chunks.length) throw Error("没有可识别的文字");
-          const done: Q[][] = [];
-          const failures: string[] = [];
-          let next = 0;
-          let finished = 0;
-          let found = 0;
-          const progress = (extra = "") =>
-            B(
-              `AI 识别中 · 已完成 ${finished}/${chunks.length} 段 · 已识别 ${found} 题${extra}`,
-            );
-          const worker = async () => {
-            while (next < chunks.length) {
-              const i = next++;
-              progress();
-              let last = 0;
-              try {
-                const res = await stream("parse", { text: chunks[i] }, (v) => {
-                  if (v.length - last < 80) return;
-                  last = v.length;
-                  progress(` · 当前段已生成 ${v.length} 字`);
-                });
-                const part = await importRows(parseAiArray(res), paper.trim());
-                done[i] = part;
-                found += part.length;
-              } catch (e) {
-                failures.push(
-                  `第 ${i + 1} 段：${e instanceof Error ? e.message : e}`,
-                );
-              } finally {
-                finished++;
-                if (finished < chunks.length) progress();
-              }
-            }
-          };
-          await Promise.all(
-            Array.from({ length: Math.min(AI_WORKERS, chunks.length) }, worker),
-          );
-          rows = done.flat();
-          if (!rows.length) throw Error(failures[0] || "AI 没有识别出题目");
-          if (failures.length)
-            warning = `部分内容未识别成功：${failures.join("；")}。已保留 ${rows.length} 题，可重新导入缺失部分。`;
-        }
-      } else {
-        const form = new FormData();
-        form.set("file", f || new File([text], "paste.txt"));
-        const qsParam = paper.trim()
-          ? `?paper=${encodeURIComponent(paper.trim())}`
+      const list = files && files.length ? files : [undefined];
+      const allImages =
+        list.length > 1 &&
+        list.every(
+          (f) =>
+            !!f &&
+            (f.type.startsWith("image/") ||
+              /\.(png|jpe?g|webp)$/i.test(f.name)),
+        );
+      const effectiveMode = allImages ? "merge" : batchMode;
+      const existingPapers = new Set(
+        qs
+          .map((q) => {
+            const idx = q.chapter.indexOf(" / ");
+            return idx > 0 ? q.chapter.slice(0, idx) : "";
+          })
+          .filter(Boolean),
+      );
+      const mergeTag =
+        effectiveMode === "merge"
+          ? paper.trim() || `试卷 ${existingPapers.size + 1}`
           : "";
-        rows = await api<Q[]>("import" + qsParam, form);
+      const collected: Q[] = [];
+      const warnings: string[] = [];
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        const fileNote =
+          list.length > 1 ? `[${i + 1}/${list.length} ${f?.name || ""}] ` : "";
+        B(`${fileNote}识别中…`);
+        const tag =
+          effectiveMode === "merge"
+            ? mergeTag
+            : list.length === 1
+              ? paper.trim()
+              : "";
+        try {
+          const { rows, warning } = await readOne(f, tag, fileNote);
+          collected.push(...rows);
+          if (warning) warnings.push(`${f?.name || "粘贴内容"}：${warning}`);
+        } catch (e) {
+          if (list.length === 1) throw e;
+          warnings.push(
+            `${f?.name || "文件"}：${e instanceof Error ? e.message : e}`,
+          );
+        }
       }
-      if (!name) N(f?.name.replace(/\.[^.]+$/, "") || "期末复习");
-      set([...qs, ...rows]);
+      if (!collected.length) throw Error(warnings[0] || "未能识别出题目");
+      if (!name) {
+        N(
+          list.length === 1 && list[0]
+            ? list[0].name.replace(/\.[^.]+$/, "")
+            : "期末复习",
+        );
+      }
+      set([...qs, ...collected]);
       T("");
       Paper("");
       U(false);
       P(Math.floor(qs.length / 20));
-      if (warning) E(warning);
-      notify(`已识别 ${rows.length} 道题，请核对答案`);
+      if (warnings.length) E(warnings.join("；"));
+      notify(
+        `已识别 ${collected.length} 道题${list.length > 1 ? `（来自 ${list.length} 个文件）` : ""}，请核对答案`,
+      );
     } catch (e) {
       fail(e);
     } finally {
@@ -401,10 +494,48 @@ function Workspace({
     ],
     [],
   );
-  const result = qs.filter((q) =>
-      (q.stem + q.chapter + q.kind).includes(search),
+  const paperGroups = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const q of qs) {
+      const idx = q.chapter.indexOf(" / ");
+      if (idx > 0) {
+        const g = q.chapter.slice(0, idx);
+        counts.set(g, (counts.get(g) || 0) + 1);
+      }
+    }
+    return [...counts.entries()];
+  }, [qs]);
+  const activePaper = paperGroups.some(([g]) => g === paperFilter)
+    ? paperFilter
+    : "";
+  const result = qs.filter(
+      (q) =>
+        (!activePaper || q.chapter.startsWith(activePaper + " / ")) &&
+        (q.stem + q.chapter + q.kind)
+          .toLowerCase()
+          .includes(search.trim().toLowerCase()),
     ),
     p = Math.min(page, Math.max(0, Math.ceil(result.length / 20) - 1));
+  function renamePaper(oldName: string) {
+    const next = prompt(`重命名「${oldName}」（填已有卷名可合并）：`, oldName);
+    const trimmed = (next || "").trim().slice(0, 24);
+    if (!trimmed || trimmed === oldName) return;
+    set(
+      qs.map((q) =>
+        q.chapter.startsWith(oldName + " / ")
+          ? { ...q, chapter: trimmed + q.chapter.slice(oldName.length) }
+          : q,
+      ),
+    );
+    PF(trimmed);
+    notify(`已更新为「${trimmed}」`);
+  }
+  function removePaper(target: string) {
+    if (!confirm(`从当前草稿移除「${target}」的全部题目？`)) return;
+    set(qs.filter((q) => !q.chapter.startsWith(target + " / ")));
+    PF("");
+    notify(`已移除「${target}」`);
+  }
   return (
     <>
       <div className="pageHead">
@@ -433,25 +564,59 @@ function Workspace({
         </label>
         {upload && (
           <>
-            <label>
-              试卷 / 分组名（选填，用于同一门课导入多套试卷）
-              <input
-                placeholder="例如：试卷一（留空自动从标题或文件名识别）"
-                maxLength={24}
-                value={paper}
-                onChange={(e) => Paper(e.target.value)}
-              />
-            </label>
+            <div>
+              <small className="block mb-2">多文件归类方式</small>
+              <div
+                className="sheetFilters"
+                role="radiogroup"
+                aria-label="多文件归类方式"
+              >
+                <button
+                  type="button"
+                  className={batchMode === "separate" ? "active" : ""}
+                  onClick={() => BM("separate")}
+                >
+                  每个文件单独成卷
+                </button>
+                <button
+                  type="button"
+                  className={batchMode === "merge" ? "active" : ""}
+                  onClick={() => BM("merge")}
+                >
+                  合并为同一套试卷
+                </button>
+              </div>
+              <small className="block mt-2">
+                {batchMode === "separate"
+                  ? "适合一次选多套卷子（如试卷一、二、三），系统按各自标题或文件名自动分卷；若全选拍照图片会自动合并为同一套卷。"
+                  : "适合同一套卷的多张拍照图或拆成上下两半的文档，选中的文件将统一归入下方卷名。"}
+              </small>
+            </div>
+            {batchMode === "merge" && (
+              <label>
+                合并后的试卷名称
+                <input
+                  placeholder="例如：2025期末卷（留空自动编号为 试卷 1）"
+                  maxLength={24}
+                  value={paper}
+                  onChange={(e) => Paper(e.target.value)}
+                />
+              </label>
+            )}
             <Dropzone
               className="drop"
-              maxSize={8000000}
+              maxFiles={10}
+              maxSize={104857600}
               disabled={!!busy}
-              onDrop={(files) => read(files[0])}
-              onError={() => E("请一次选择一个 8 MB 以内的文件")}
+              onDrop={(files) => void read(files)}
+              onError={() => E("单次最多 10 个文件，每个文件不超过 100 MB")}
             >
               <FileUp />
-              <b>点按选择文件，或拖到这里</b>
-              <small>文字 PDF、DOCX、XLSX、TXT、MD、JSON · 最大 8 MB</small>
+              <b>点按选择文件（支持多选），或拖到这里</b>
+              <small>
+                文字 PDF、DOCX、XLSX、TXT、MD、JSON、拍照图片 · 单文件最大 100
+                MB（仅提取纯文本入库）
+              </small>
             </Dropzone>
             <label>
               或粘贴题目
@@ -479,11 +644,11 @@ function Workspace({
               </label>
             </div>
             <small>
-              每次最多 500 题。勾选「AI
+              每次最多 500 题，单文件最大 100
+              MB（原始文件不落盘，仅提取纯文本题目入库）。勾选「AI
               识别」后长文档会自动分段处理并显示进度，材料未印出选项的选择题会按解析补全（标记为
               AI 生成）。表格首行用「题目、A、B、答案、解析、章节」。AI
-              识别会发送文档文字或整张图片；拍照题请先勾选
-              AI，使用支持视觉的模型（JPG / PNG ≤ 3 MB）。
+              识别会发送文档文字或图片；手机高清大图上传前会自动在浏览器端无损缩放压缩，不打回原图。
             </small>
           </>
         )}
@@ -564,6 +729,55 @@ function Workspace({
                 {qs.length - missing} 题有答案，{missing}{" "}
                 题待补充。点击题目校对，保存后生效。
               </small>
+              {paperGroups.length > 0 && (
+                <div className="row wrap">
+                  <div className="sheetFilters">
+                    <button
+                      type="button"
+                      className={!activePaper ? "active" : ""}
+                      onClick={() => {
+                        PF("");
+                        P(0);
+                      }}
+                    >
+                      全部<small>{qs.length}</small>
+                    </button>
+                    {paperGroups.map(([g, n]) => (
+                      <button
+                        key={g}
+                        type="button"
+                        className={activePaper === g ? "active" : ""}
+                        onClick={() => {
+                          PF(g);
+                          P(0);
+                        }}
+                      >
+                        {g}
+                        <small>{n}</small>
+                      </button>
+                    ))}
+                  </div>
+                  {activePaper && (
+                    <div className="row">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => renamePaper(activePaper)}
+                      >
+                        重命名本卷
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="no"
+                        onClick={() => removePaper(activePaper)}
+                      >
+                        移除本卷
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
               <input
                 placeholder="按题干、题型、章节搜索"
                 value={search}

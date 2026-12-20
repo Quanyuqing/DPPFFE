@@ -123,11 +123,12 @@ async def protection(req, call):
             origin and urlsplit(origin).netloc != req.headers.get("host")
         ):
             return Response(status_code=403)
-        maximum = (
-            52 * 1024 * 1024
-            if req.url.path == "/api/admin/backup/restore"
-            else 9_000_000
-        )
+        if req.url.path == "/api/import":
+            maximum = 105 * 1024 * 1024
+        elif req.url.path == "/api/admin/backup/restore":
+            maximum = 52 * 1024 * 1024
+        else:
+            maximum = 9_000_000
         if "content-length" not in req.headers and req.headers.get("transfer-encoding"):
             return Response(status_code=411)
         if int(req.headers.get("content-length", "0")) > maximum:
@@ -587,14 +588,14 @@ def upload(
     paper: str = "",
     u=Depends(auth),
 ):
-    raw = file.file.read(8_000_001)
-    check(len(raw) <= 8_000_000, "文件不能超过 8 MB")
+    raw = file.file.read(104_857_601)
+    check(len(raw) <= 104_857_600, "文件不能超过 100 MB")
     with parse_lock:
         try:
             if raw_text and (
                 raw.startswith(b"\x89PNG\r\n\x1a\n") or raw.startswith(b"\xff\xd8\xff")
             ):
-                check(len(raw) <= 3_000_000, "图片须在 3 MB 以内，请先裁剪")
+                check(len(raw) <= 25_000_000, "单张图片须在 25 MB 以内")
                 mime = "png" if raw.startswith(b"\x89") else "jpeg"
                 return {
                     "image": "data:image/"
@@ -707,7 +708,7 @@ async def ai(action: str, body: dict, u=Depends(auth)):
                 and image.startswith(
                     ("data:image/png;base64,", "data:image/jpeg;base64,")
                 )
-                and len(image) <= 4_000_064,
+                and len(image) <= 14_000_000,
                 "图片无效或过大",
             )
             msgs = [
