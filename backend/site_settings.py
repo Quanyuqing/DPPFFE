@@ -1,5 +1,6 @@
 import base64
 import binascii
+import json
 import os
 import re
 from urllib.parse import urlsplit
@@ -10,6 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 
+_EFFORTS = ("", "none", "minimal", "low", "medium", "high")
+_MODULES = ("parse", "solve", "chat")
+
 _COLUMNS = {
     "site_name": "TEXT NOT NULL DEFAULT 'DPPFFE'",
     "site_description": "TEXT NOT NULL DEFAULT ''",
@@ -18,6 +22,7 @@ _COLUMNS = {
     "ai_base": "TEXT NOT NULL DEFAULT ''",
     "ai_model": "TEXT NOT NULL DEFAULT ''",
     "ai_key_blob": "BLOB",
+    "ai_profiles": "TEXT NOT NULL DEFAULT '{}'",
 }
 
 
@@ -91,11 +96,42 @@ def allowed_base(base):
     )
 
 
+def _normalize_profiles(raw):
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    out = {"default": {"effort": ""}}
+    default_cfg = raw.get("default")
+    if isinstance(default_cfg, dict):
+        effort = str(default_cfg.get("effort") or "").strip().lower()
+        if effort not in _EFFORTS:
+            raise HTTPException(400, "默认思考强度无效")
+        out["default"]["effort"] = effort
+    for mod in _MODULES:
+        cfg = raw.get(mod)
+        model = ""
+        effort = ""
+        if isinstance(cfg, dict):
+            model = str(cfg.get("model") or "").strip()
+            effort = str(cfg.get("effort") or "").strip().lower()
+            if len(model) >= 120:
+                raise HTTPException(400, "模块模型名称过长")
+            if effort not in _EFFORTS:
+                raise HTTPException(400, "模块思考强度无效")
+        out[mod] = {"model": model, "effort": effort}
+    return out
+
+
 def get_ai(c, cipher, env):
     """Internal only. Never mix environment credentials with a saved endpoint."""
-    base, model, blob = c.execute(
-        "SELECT ai_base,ai_model,ai_key_blob FROM settings WHERE id=1"
+    base, model, blob, raw_profiles = c.execute(
+        "SELECT ai_base,ai_model,ai_key_blob,ai_profiles FROM settings WHERE id=1"
     ).fetchone()
+    profiles = _normalize_profiles(raw_profiles)
     if blob is None:
         base = env.get("AI_BASE", "https://api.openai.com/v1").strip().rstrip("/")
         model = env.get("AI_MODEL", "").strip()
@@ -107,13 +143,13 @@ def get_ai(c, cipher, env):
             return {}
     if not base or not allowed_base(base) or not model or not key:
         return {}
-    return dict(base=base, model=model, key=key)
+    return dict(base=base, model=model, key=key, profiles=profiles)
 
 
-def set_ai(c, cipher, base, model, key, clear=False):
+def set_ai(c, cipher, base, model, key, clear=False, profiles=None):
     if clear:
         c.execute(
-            "UPDATE settings SET ai_base='',ai_model='',ai_key_blob=NULL WHERE id=1"
+            "UPDATE settings SET ai_base='',ai_model='',ai_key_blob=NULL,ai_profiles='{}' WHERE id=1"
         )
         return
     if not all(isinstance(value, str) for value in (base, model, key)):
@@ -121,23 +157,44 @@ def set_ai(c, cipher, base, model, key, clear=False):
     base, model, key = base.strip().rstrip("/"), model.strip(), key.strip()
     if not allowed_base(base):
         raise HTTPException(400, "请填写有效的接口地址，例如 https://api.openai.com/v1")
-    if not (
-        len(base) <= 512
-        and 0 < len(model) < 120
-        and re.fullmatch(r"[!-~]{1,1999}", key)
-    ):
+    if not (len(base) <= 512 and 0 < len(model) < 120):
         raise HTTPException(400, "请检查地址、模型和 API Key")
+    existing_blob, existing_profiles = c.execute(
+        "SELECT ai_key_blob,ai_profiles FROM settings WHERE id=1"
+    ).fetchone()
+    if key:
+        if not re.fullmatch(r"[!-~]{1,1999}", key):
+            raise HTTPException(400, "请检查地址、模型和 API Key")
+        blob = cipher.encrypt(key.encode())
+    elif existing_blob is not None:
+        blob = existing_blob
+    else:
+        raise HTTPException(400, "请填写地址、模型和 API Key")
+    norm_profiles = (
+        _normalize_profiles(profiles)
+        if profiles is not None
+        else _normalize_profiles(existing_profiles)
+    )
     c.execute(
-        "UPDATE settings SET ai_base=?,ai_model=?,ai_key_blob=? WHERE id=1",
-        (base, model, cipher.encrypt(key.encode())),
+        "UPDATE settings SET ai_base=?,ai_model=?,ai_key_blob=?,ai_profiles=? WHERE id=1",
+        (base, model, blob, json.dumps(norm_profiles, ensure_ascii=False)),
     )
 
 
 def _ai_status(c, cipher):
+    raw_profiles = c.execute("SELECT ai_profiles FROM settings WHERE id=1").fetchone()[
+        0
+    ]
+    profiles = _normalize_profiles(raw_profiles)
     config = get_ai(c, cipher, os.environ)
     if not config:
-        return dict(base="", model="", ready=False)
-    return dict(base=config["base"], model=config["model"], ready=True)
+        return dict(base="", model="", ready=False, profiles=profiles)
+    return dict(
+        base=config["base"],
+        model=config["model"],
+        ready=True,
+        profiles=config["profiles"],
+    )
 
 
 def routes(db, admin, cipher, today, limit):
@@ -173,6 +230,7 @@ def routes(db, admin, cipher, today, limit):
                 data.get("model"),
                 data.get("key"),
                 clear=data.get("clear") is True,
+                profiles=data.get("profiles"),
             )
             return _ai_status(c, cipher)
 

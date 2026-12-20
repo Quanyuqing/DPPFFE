@@ -235,3 +235,154 @@ class ImportTests(unittest.TestCase):
         self.assertIn("程序题归为编程题", prompt)
         self.assertIn("缺少答案时 answer 留空", prompt)
         self.assertIn("data:", r.text)
+
+    def test_parse_markdown_exam_with_table_answers_and_big_sections(self):
+        from backend.questions import parse
+
+        md = """# 示例模拟试卷
+
+## 一、单选题
+
+### 第 1 题
+
+下列代码输出是什么？
+
+```c
+int a = 1;
+printf("%d", a + 1);
+```
+
+- A. `1`
+- B. `2`
+- C. `3`
+- D. `4`
+
+### 第 2 题
+
+数组 `int a[2][3];` 第 4 个元素是______。
+
+- A. `a[0][2]`
+- B. `a[1][0]`
+- C. `a[1][1]`
+- D. `a[1][2]`
+
+---
+
+## 二、操作题
+
+1. 新建目录 `demo`；
+2. 复制 `a.txt` 到 `demo`。
+
+---
+
+## 三、改错题
+
+修正下面程序中的错误。
+
+```c
+int x = 0;
+scanf("%d", x); /*$ERROR$*/
+```
+
+---
+
+## 四、编程题
+
+求 1 到 10 的和。
+
+---
+
+## 完整参考答案与解析
+
+### 一、单选题答案
+
+| 题号 | 答案 | 题号 | 答案 |
+| :---: | :---: | :---: | :---: |
+| 1 | B | 2 | **B\\*** |
+
+> **\\* 第 2 题勘误解析**：按行优先存储，第 4 个元素为 `a[1][0]`。
+
+### 二、操作题参考步骤
+
+1. 进入目录新建 `demo`；
+2. 复制 `a.txt`。
+
+### 三、改错题参考答案
+
+将 `scanf("%d", x);` 改为 `scanf("%d", &x);`。
+
+### 四、编程题参考答案
+
+```c
+int sum = 55;
+```
+"""
+        qs = parse(md)
+        self.assertEqual(len(qs), 5)
+        self.assertEqual(qs[0]["kind"], "单选题")
+        self.assertEqual(qs[0]["answer"], "B")
+        self.assertEqual(len(qs[0]["options"]), 4)
+        self.assertEqual(qs[1]["answer"], "B")
+        self.assertIn("行优先", qs[1]["explanation"])
+        self.assertEqual(qs[2]["kind"], "应用题")
+        self.assertIn("demo", qs[2]["answer"])
+        self.assertEqual(qs[3]["kind"], "编程题")
+        self.assertIn("&x", qs[3]["answer"])
+        self.assertEqual(qs[4]["kind"], "编程题")
+        self.assertIn("sum = 55", qs[4]["answer"])
+
+    def test_docx_table_answers_and_pdf_whitespace_table(self):
+        import io
+        from zipfile import ZipFile
+
+        from backend.questions import extract, parse
+
+        xml = """<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>一、单选题</w:t></w:r></w:p>
+    <w:p><w:r><w:t>1. 测试题目一</w:t></w:r></w:p>
+    <w:p><w:r><w:t>- A. 选项一</w:t></w:r></w:p>
+    <w:p><w:r><w:t>- B. 选项二</w:t></w:r></w:p>
+    <w:p><w:r><w:t>2. 测试题目二</w:t></w:r></w:p>
+    <w:p><w:r><w:t>• A. 选项甲</w:t></w:r></w:p>
+    <w:p><w:r><w:t>• B. 选项乙</w:t></w:r></w:p>
+    <w:p><w:r><w:t>参考答案</w:t></w:r></w:p>
+    <w:tbl>
+      <w:tr>
+        <w:tc><w:p><w:r><w:t>题号</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>答案</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>题号</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>答案</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:p><w:r><w:t>1</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>2</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc>
+      </w:tr>
+    </w:tbl>
+  </w:body>
+</w:document>"""
+        buf = io.BytesIO()
+        with ZipFile(buf, "w") as z:
+            z.writestr("word/document.xml", xml)
+        extracted = extract("exam.docx", buf.getvalue())
+        qs = parse(extracted)
+        self.assertEqual([q["answer"] for q in qs], ["B", "A"])
+        self.assertEqual(qs[0]["options"], ["选项一", "选项二"])
+
+        pdf_like = """一、单选题
+1. 指针变量存储的是？
+• A. 值
+• B. 地址
+2. 字符常量占用字节？
+• A. 1
+• B. 4
+
+参考答案
+题号 答案 题号 答案
+1  B  2  A
+"""
+        qs2 = parse(pdf_like)
+        self.assertEqual([q["answer"] for q in qs2], ["B", "A"])

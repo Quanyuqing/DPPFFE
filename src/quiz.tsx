@@ -504,6 +504,9 @@ function Player({ c, r }: { c: Full; r: Run }) {
               aria-label="作答"
               rows={q.kind === "填空题" ? 2 : 6}
               readOnly={!!show}
+              autoCapitalize={q.kind === "编程题" ? "off" : undefined}
+              autoCorrect={q.kind === "编程题" ? "off" : undefined}
+              spellCheck={q.kind === "编程题" ? false : undefined}
               placeholder={
                 q.kind === "填空题"
                   ? "填入答案"

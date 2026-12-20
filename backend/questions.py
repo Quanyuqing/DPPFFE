@@ -30,6 +30,10 @@ KIND_ALIASES = {
     "程序题": "编程题",
     "程序设计题": "编程题",
     "代码题": "编程题",
+    "改错题": "编程题",
+    "程序改错题": "编程题",
+    "程序填空题": "编程题",
+    "操作题": "应用题",
 }
 SECTION_KINDS = {
     "单项选择题": "单选题",
@@ -43,10 +47,14 @@ SECTION_KINDS = {
     "简答题": "简答题",
     "计算题": "计算题",
     "应用题": "应用题",
+    "操作题": "应用题",
     "论述题": "论述题",
     "编程题": "编程题",
     "程序题": "编程题",
     "程序设计题": "编程题",
+    "改错题": "编程题",
+    "程序改错题": "编程题",
+    "程序填空题": "编程题",
 }
 KIND_WORDS = "|".join(sorted(SECTION_KINDS, key=len, reverse=True))
 SECTION_HEADING = re.compile(
@@ -163,10 +171,33 @@ def extract(name, raw, layout=False):
                 from defusedxml.ElementTree import fromstring
 
                 root = fromstring(z.read("word/document.xml"))
-                return "\n".join(
-                    "".join(x.text or "" for x in p.findall(".//{*}t"))
-                    for p in root.findall(".//{*}p")
-                )
+                body = root.find(".//{*}body")
+                if body is None:
+                    return "\n".join(
+                        "".join(x.text or "" for x in p.findall(".//{*}t"))
+                        for p in root.findall(".//{*}p")
+                    )
+                lines = []
+                for child in body:
+                    tag = child.tag.rsplit("}", 1)[-1]
+                    if tag == "p":
+                        lines.append(
+                            "".join(x.text or "" for x in child.findall(".//{*}t"))
+                        )
+                    elif tag == "tbl":
+                        for tr in child.findall("./{*}tr"):
+                            cells = []
+                            for tc in tr.findall("./{*}tc"):
+                                parts = [
+                                    "".join(
+                                        x.text or "" for x in p.findall(".//{*}t")
+                                    ).strip()
+                                    for p in tc.findall(".//{*}p")
+                                ]
+                                cells.append(" ".join(p for p in parts if p))
+                            if any(cells):
+                                lines.append("| " + " | ".join(cells) + " |")
+                return "\n".join(lines)
         from openpyxl import load_workbook
 
         wb = load_workbook(buf, read_only=True, data_only=True, keep_links=False)
@@ -249,18 +280,270 @@ def make(stem, opts, answer, chapter, kind, exp):
     ).model_dump()
 
 
+MD_ANSWER_HEADING = re.compile(
+    r"(?m)^\s*#{1,3}\s+(?:完整)?(?:参考答案|答案汇总|答案与解析|参考答案与解析)[^\n]*$"
+)
+MD_H2 = re.compile(r"^\s*##\s+(.+?)\s*$")
+MD_H3_Q = re.compile(r"^\s*###\s+(?:第\s*)?(\d+)\s*(?:[.、．)）]|题[：:]?)?\s*(.*)$")
+MD_OPTION_LINE = re.compile(r"^\s*(?:[-*+]\s+)?([A-H])[.、．)）:：]\s*(.+?)\s*$")
+MD_TABLE_SEP = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$")
+
+
+def _clean_md_cell(value):
+    text = re.sub(r"\*+", "", value.strip())
+    text = text.replace("\\*", "").replace("\\", "").strip()
+    return text
+
+
+def _section_key(heading):
+    cleaned = re.sub(r"^\s*#{1,6}\s+", "", heading).strip()
+    m = re.match(
+        r"^(?:[（(]?([一二三四五六七八九十]+)[）)]?\s*[．.、:：]\s*)?(.+)$", cleaned
+    )
+    num = m[1] if m and m[1] else ""
+    rest = m[2] if m else cleaned
+    for word in sorted(SECTION_KINDS, key=len, reverse=True):
+        if word in rest:
+            return (num, word)
+    return (num, re.sub(r"(?:参考答案|参考步骤|答案|解析).*$", "", rest).strip())
+
+
+def _parse_md_answer_tail(tail_text):
+    answers = {}
+    explanations = {}
+    section_answers = {}
+    blocks = []
+    cur_head = ""
+    cur_lines = []
+    in_fence = False
+    for raw in tail_text.splitlines():
+        s = raw.strip()
+        if s.startswith("```"):
+            in_fence = not in_fence
+            cur_lines.append(raw)
+            continue
+        if not in_fence and re.match(r"^\s*#{2,3}\s+", raw):
+            if cur_head or cur_lines:
+                blocks.append((cur_head, "\n".join(cur_lines).strip()))
+            cur_head = re.sub(r"^\s*#{2,3}\s+", "", raw).strip()
+            cur_lines = []
+            continue
+        cur_lines.append(raw)
+    if cur_head or cur_lines:
+        blocks.append((cur_head, "\n".join(cur_lines).strip()))
+
+    for head, body in blocks:
+        if not body:
+            continue
+        table_found = False
+        for line in body.splitlines():
+            s = line.strip()
+            if not s.startswith("|") or MD_TABLE_SEP.match(s):
+                continue
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            if len(cells) >= 2 and len(cells) % 2 == 0:
+                pairs = []
+                for idx in range(0, len(cells), 2):
+                    k = _clean_md_cell(cells[idx])
+                    v = _clean_md_cell(cells[idx + 1])
+                    if k.isdigit() and v:
+                        pairs.append((k, v))
+                if pairs:
+                    table_found = True
+                    for k, v in pairs:
+                        answers[k] = v
+        for m in re.finditer(
+            r"(?m)^\s*>\s*\*{0,2}\\?\*?\s*第\s*(\d+)\s*题[^\n:：]*[:：]\s*(.+)$",
+            body,
+        ):
+            explanations[m[1]] = m[2].strip()
+        if not table_found:
+            for k, v in re.findall(
+                r"(?m)(?:^|\s)(\d+)\s*[.、．:：]\s*([A-H]+|正确|错误|对|错)(?=\s|$)",
+                body,
+            ):
+                answers.setdefault(k, v.strip())
+        if head and not table_found:
+            num, word = _section_key(head)
+            if word:
+                section_answers[word] = body
+            if num:
+                section_answers[num] = body
+    return answers, explanations, section_answers
+
+
+def _split_md_question(lines):
+    stem_lines = []
+    opts = []
+    notes = []
+    in_fence = False
+    for raw in lines:
+        s = raw.strip()
+        if s.startswith("```"):
+            in_fence = not in_fence
+            if opts:
+                opts[-1] += "\n" + raw
+            else:
+                stem_lines.append(raw)
+            continue
+        if not in_fence:
+            if s == "---":
+                continue
+            m = MD_OPTION_LINE.match(raw)
+            if m and len(opts) < 8:
+                expected = "ABCDEFGH"[len(opts)]
+                if m[1] == expected:
+                    opts.append(m[2].strip())
+                    continue
+            if opts and re.match(r"^\s*>\s*注[：:]", raw):
+                notes.append(re.sub(r"^\s*>\s*", "", raw).strip())
+                continue
+        if opts:
+            if s:
+                opts[-1] += "\n" + raw.rstrip()
+        else:
+            stem_lines.append(raw)
+    stem = "\n".join(stem_lines).strip()
+    note = "\n".join(notes).strip()
+    return stem, opts, note
+
+
+def _parse_markdown_exam(text):
+    split = MD_ANSWER_HEADING.split(text, maxsplit=1)
+    body_text = split[0]
+    answers, explanations, section_answers = (
+        _parse_md_answer_tail(split[1]) if len(split) > 1 else ({}, {}, {})
+    )
+
+    sections = []
+    cur_head = ""
+    cur_lines = []
+    in_fence = False
+    for raw in body_text.splitlines():
+        s = raw.strip()
+        if s.startswith("```"):
+            in_fence = not in_fence
+            cur_lines.append(raw)
+            continue
+        if not in_fence:
+            m = MD_H2.match(raw)
+            if m:
+                if cur_head:
+                    sections.append((cur_head, cur_lines))
+                cur_head = m[1].strip()
+                cur_lines = []
+                continue
+        cur_lines.append(raw)
+    if cur_head:
+        sections.append((cur_head, cur_lines))
+
+    if not sections:
+        return None
+
+    result = []
+    for head, lines in sections:
+        num, word = _section_key(head)
+        sec_kind = SECTION_KINDS.get(word, "")
+        chapter = head[:80]
+
+        sub_qs = []
+        cur_q = None
+        in_fence = False
+        for raw in lines:
+            s = raw.strip()
+            if s.startswith("```"):
+                in_fence = not in_fence
+                if cur_q is not None:
+                    cur_q["lines"].append(raw)
+                continue
+            if not in_fence:
+                m = MD_H3_Q.match(raw)
+                if m:
+                    if cur_q is not None:
+                        sub_qs.append(cur_q)
+                    cur_q = {
+                        "n": m[1],
+                        "lines": [m[2]] if m[2].strip() else [],
+                    }
+                    continue
+            if cur_q is not None:
+                cur_q["lines"].append(raw)
+        if cur_q is not None:
+            sub_qs.append(cur_q)
+
+        if sub_qs:
+            for item in sub_qs:
+                stem, opts, note = _split_md_question(item["lines"])
+                if not stem:
+                    continue
+                exp = explanations.get(item["n"], "")
+                if note:
+                    exp = (exp + "\n" + note).strip() if exp else note
+                result.append(
+                    make(
+                        stem,
+                        opts,
+                        answers.get(item["n"], ""),
+                        chapter,
+                        sec_kind,
+                        exp,
+                    )
+                )
+        else:
+            body_lines = [ln for ln in lines if ln.strip() != "---"]
+            stem = "\n".join(body_lines).strip()
+            if not stem:
+                continue
+            ans = section_answers.get(word) or section_answers.get(num, "")
+            result.append(
+                make(
+                    stem,
+                    [],
+                    ans,
+                    chapter,
+                    sec_kind or "简答题",
+                    "",
+                )
+            )
+    return result or None
+
+
 def parse(text):
+    if re.search(r"(?m)^\s*##\s+", text) and (
+        MD_ANSWER_HEADING.search(text)
+        or re.search(r"(?m)^\s*###\s+(?:第\s*)?\d+\s*(?:题|[.、．])", text)
+    ):
+        parsed = _parse_markdown_exam(text)
+        if parsed:
+            return parsed
     tail = re.split(
-        r"(?m)^\s*(?:参考答案|答案汇总|答案)\s*[:：]?\s*(?=\d+\s*[.、．:：])",
+        r"(?m)^\s*(?:完整)?(?:参考答案|答案汇总|答案与解析|参考答案与解析|答案)\s*[:：]?\s*(?=\d+\s*[.、．:：]|\n\s*(?:题号|\||[一二三四五六七八九十]+[、.．]|\d+\s*(?:[.、．:：]|\s+[A-H])))",
         text,
         maxsplit=1,
     )
     answers = {}
     if len(tail) > 1:
+        tail_body = tail[1]
+        for line in tail_body.splitlines():
+            s = line.strip()
+            if s.startswith("|") and not MD_TABLE_SEP.match(s):
+                cells = [c.strip() for c in s.strip("|").split("|")]
+                if len(cells) >= 2 and len(cells) % 2 == 0:
+                    for idx in range(0, len(cells), 2):
+                        k = _clean_md_cell(cells[idx])
+                        v = _clean_md_cell(cells[idx + 1])
+                        if k.isdigit() and v:
+                            answers[k] = v
         for k, v in re.findall(
-            r"(\d+)\s*[.、．:：]\s*(.*?)(?=\s*\d+\s*[.、．:：]|\n|$)", tail[1]
+            r"(\d+)\s*[.、．:：]\s*(.*?)(?=\s*\d+\s*[.、．:：]|\n|$)", tail_body
         ):
-            answers[k] = v.strip()
+            answers.setdefault(k, v.strip())
+        if not answers:
+            for k, v in re.findall(
+                r"(?m)(?:^|\s)(\d{1,4})\s+([A-H]{1,4}|正确|错误|对|错)(?=\s|$)",
+                tail_body,
+            ):
+                answers.setdefault(k, v.strip())
     chapter = ""
     kind = ""
     preamble = []
@@ -274,9 +557,23 @@ def parse(text):
             blocks.append(current)
             current = None
 
+    in_fence = False
     for raw in tail[0].strip().splitlines():
         line = raw.rstrip()
         stripped = line.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            if current is not None:
+                current["lines"].append(line)
+            else:
+                preamble.append(line)
+            continue
+        if in_fence:
+            if current is not None:
+                current["lines"].append(line)
+            else:
+                preamble.append(line)
+            continue
         if not stripped:
             if current is not None:
                 current["lines"].append("")
@@ -344,7 +641,7 @@ def parse(text):
             )
             if found:
                 answer = found[1].strip()
-        chunks = re.split(r"(?:^|\s)[A-H][.、．)）:：]\s*", pair[0])
+        chunks = re.split(r"(?:^|\s)(?:[-*•·▪●○]\s*)?[A-H][.、．)）:：]\s*", pair[0])
         stem = chunks[0].strip()
         m = re.match(r"^[【\[(（](" + "|".join(KINDS) + r")[】\])）]\s*", stem)
         result.append(

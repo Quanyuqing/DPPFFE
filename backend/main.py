@@ -678,8 +678,10 @@ async def ai(action: str, body: dict, u=Depends(auth)):
             "explanation（详细解析，抄录并整理材料中的推导步骤）、"
             "source（选项和答案均来自材料填「题库原答」；材料未列出选项、由你根据题干与解析补全选项时填「AI 生成」）。"
             "仅抄录已有答案与解析，缺失留空，不得编造；文末答案按题号匹配。"
-            "材料按部分标题（如「单项选择题」「多项选择题」「三、判断题」「四、填空题」「六、程序题」）组织时，按所在部分确定 kind（程序题归为编程题）；"
+            "材料按部分标题（如「单项选择题」「多项选择题」「三、判断题」「四、填空题」「操作题」「改错题」「六、程序题」）组织时，按所在部分确定 kind（程序题归为编程题，改错题归为编程题，操作题归为应用题）；"
             "即使材料没有列出答案，也要提取全部题目，缺少答案时 answer 留空，不得跳过。"
+            "文末参考答案可能是 Markdown 多列对照表（如 `| 1 | B | 11 | C |`，去除加粗与星号）或分节大题参考答案，务必按题号或大题类型准确匹配到对应题目的 answer。"
+            "题干与答案中的程序代码必须完整保留，并用带语言标识的 Markdown 代码块（如 ```c ... ```）包裹，不得删减缩进或注释。"
             "若选择题只有题干、答案字母和解析而没有印出选项，请根据解析补全 4 个合理选项，使 answer 指向正确选项。"
             "公式用 $...$ 或 $$...$$ 排版。材料可能是长文档的一个片段，只提取片段中出现的题目。"
         )
@@ -737,6 +739,18 @@ async def ai(action: str, body: dict, u=Depends(auth)):
             429,
         )
 
+    profiles = conf.get("profiles") or {}
+    mod_cfg = profiles.get(action) if isinstance(profiles, dict) else None
+    default_cfg = profiles.get("default") if isinstance(profiles, dict) else None
+    selected_model = (
+        mod_cfg.get("model") if isinstance(mod_cfg, dict) else ""
+    ) or conf["model"]
+    selected_effort = (
+        (mod_cfg.get("effort") if isinstance(mod_cfg, dict) else "")
+        or (default_cfg.get("effort") if isinstance(default_cfg, dict) else "")
+        or ""
+    )
+
     async def stream():
         result = "interrupted"
         try:
@@ -745,10 +759,12 @@ async def ai(action: str, body: dict, u=Depends(auth)):
                 httpx.AsyncClient(timeout=65, trust_env=False) as client,
             ):
                 payload = dict(
-                    model=conf["model"],
+                    model=selected_model,
                     stream=True,
                     messages=[dict(role="system", content=sys), *msgs],
                 )
+                if selected_effort and action != "test":
+                    payload["reasoning_effort"] = selected_effort
                 async with client.stream(
                     "POST",
                     conf["base"] + "/chat/completions",

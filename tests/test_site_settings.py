@@ -99,14 +99,28 @@ class SiteSettingsTests(unittest.TestCase):
         )
 
     def test_secret_storage_and_fallback(self):
+        default_profiles = {
+            "default": {"effort": ""},
+            "parse": {"model": "", "effort": ""},
+            "solve": {"model": "", "effort": ""},
+            "chat": {"model": "", "effort": ""},
+        }
         with patch.dict(os.environ, ENV):
             response = self.client.post(ROOT + "/ai", json=AI)
-            expected = dict(base=AI["base"], model=AI["model"], ready=True)
+            expected = dict(
+                base=AI["base"],
+                model=AI["model"],
+                ready=True,
+                profiles=default_profiles,
+            )
             self.assertEqual(response.json(), expected)
             self.assertEqual(self.client.get(ROOT + "/ai").json(), expected)
             with self.db() as c:
                 settings.initialize(c)
-                self.assertEqual(settings.get_ai(c, self.cipher, ENV), AI)
+                self.assertEqual(
+                    settings.get_ai(c, self.cipher, ENV),
+                    {**AI, "profiles": default_profiles},
+                )
                 blob = c.execute("SELECT ai_key_blob FROM settings").fetchone()[0]
                 self.assertEqual(self.cipher.decrypt(blob).decode(), AI["key"])
                 self.assertFalse(settings.get_ai(c, Fernet(Fernet.generate_key()), ENV))
@@ -237,3 +251,47 @@ class SiteSettingsTests(unittest.TestCase):
         self.assertEqual(calls[0].headers["authorization"], "Bearer " + AI["key"])
         self.assertNotIn(b"caller input", calls[0].content)
         self.assertEqual(calls[0].content, calls[1].content)
+
+    def test_module_ai_profiles_and_preserve_existing_key(self):
+        saved = self.client.post(
+            ROOT + "/ai",
+            json={
+                **AI,
+                "profiles": {
+                    "default": {"effort": "low"},
+                    "parse": {"model": "fast-parser", "effort": "minimal"},
+                    "solve": {"model": "strong-solver", "effort": "high"},
+                    "chat": {"model": "", "effort": "medium"},
+                },
+            },
+        )
+        self.assertEqual(saved.status_code, 200)
+        body = saved.json()
+        self.assertEqual(body["profiles"]["parse"]["model"], "fast-parser")
+        self.assertEqual(body["profiles"]["parse"]["effort"], "minimal")
+        self.assertEqual(body["profiles"]["solve"]["effort"], "high")
+        self.assertEqual(body["profiles"]["default"]["effort"], "low")
+
+        # Updating profiles without re-entering key preserves the stored key.
+        updated = self.client.post(
+            ROOT + "/ai",
+            json={
+                "base": AI["base"],
+                "model": "default-v2",
+                "key": "",
+                "profiles": {
+                    "default": {"effort": "low"},
+                    "parse": {"model": "fast-parser-v2", "effort": "low"},
+                    "solve": {"model": "strong-solver", "effort": "medium"},
+                    "chat": {"model": "", "effort": ""},
+                },
+            },
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertTrue(updated.json()["ready"])
+        with self.db() as c:
+            cfg = settings.get_ai(c, self.cipher, {})
+            self.assertEqual(cfg["key"], AI["key"])
+            self.assertEqual(cfg["model"], "default-v2")
+            self.assertEqual(cfg["profiles"]["parse"]["model"], "fast-parser-v2")
+            self.assertEqual(cfg["profiles"]["solve"]["effort"], "medium")

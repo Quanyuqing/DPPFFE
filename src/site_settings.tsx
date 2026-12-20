@@ -8,8 +8,33 @@ type Site = {
   announcement: string;
   logo: string;
 };
-type AI = { base: string; model: string; ready: boolean };
+type ModuleProfile = { model: string; effort: string };
+type AIProfiles = {
+  default: { effort: string };
+  parse: ModuleProfile;
+  solve: ModuleProfile;
+  chat: ModuleProfile;
+};
+type AI = {
+  base: string;
+  model: string;
+  ready: boolean;
+  profiles?: AIProfiles;
+};
 const root = "admin/config/";
+const efforts: [string, string][] = [
+  ["", "跟随默认 / 不指定"],
+  ["none", "关闭（none）"],
+  ["minimal", "极低（minimal）"],
+  ["low", "低（low）"],
+  ["medium", "中（medium）"],
+  ["high", "高（high）"],
+];
+const modules: [keyof Omit<AIProfiles, "default">, string, string][] = [
+  ["parse", "题库识别导入", "留空使用默认模型，推荐轻量快速模型"],
+  ["solve", "补全答案与解析", "留空使用默认模型，推荐推理较强的模型"],
+  ["chat", "刷题答疑对话", "留空使用默认模型，兼顾响应速度与清晰度"],
+];
 
 async function readLogo(file: File) {
   if (!["image/png", "image/jpeg"].includes(file.type))
@@ -56,9 +81,32 @@ export default function SiteSettings({
   }
 
   async function saveAI(form: HTMLFormElement, clear = false) {
-    const body = clear
-      ? { clear: true }
-      : Object.fromEntries(new FormData(form));
+    let body: Record<string, unknown>;
+    if (clear) {
+      body = { clear: true };
+    } else {
+      const fd = new FormData(form);
+      body = {
+        base: String(fd.get("base") || ""),
+        model: String(fd.get("model") || ""),
+        key: String(fd.get("key") || ""),
+        profiles: {
+          default: { effort: String(fd.get("effort_default") || "") },
+          parse: {
+            model: String(fd.get("model_parse") || ""),
+            effort: String(fd.get("effort_parse") || ""),
+          },
+          solve: {
+            model: String(fd.get("model_solve") || ""),
+            effort: String(fd.get("effort_solve") || ""),
+          },
+          chat: {
+            model: String(fd.get("model_chat") || ""),
+            effort: String(fd.get("effort_chat") || ""),
+          },
+        },
+      };
+    }
     const next = await api<AI>(root + "ai", body);
     form.reset();
     setAI(next);
@@ -193,30 +241,81 @@ export default function SiteSettings({
           />
           <small>填写任意 http/https 接口地址，需兼容 Chat Completions。</small>
         </label>
-        <label>
-          模型名称
-          <input
-            required
-            name="model"
-            autoCapitalize="none"
-            spellCheck={false}
-            maxLength={119}
-            defaultValue={ai.model}
-          />
-        </label>
+        <div className="cols">
+          <label>
+            默认模型
+            <input
+              required
+              name="model"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={119}
+              defaultValue={ai.model}
+            />
+          </label>
+          <label>
+            默认思考强度
+            <select
+              name="effort_default"
+              defaultValue={ai.profiles?.default?.effort || ""}
+            >
+              {efforts.map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <label>
           API Key
           <input
-            required
+            required={!ai.ready}
             type="password"
             name="key"
             autoComplete="new-password"
             maxLength={1999}
             placeholder={
-              ai.ready ? "已配置，修改时请重新填写" : "仅保存在服务端"
+              ai.ready
+                ? "已配置，留空保留原密钥，修改请重新填写"
+                : "仅保存在服务端"
             }
           />
         </label>
+        <div className="spaced">
+          <h3>按模块独立配置模型与思考强度</h3>
+          <small>
+            不同业务可分别指定模型和思考强度（`reasoning_effort`）；留空则自动沿用上方默认配置。
+          </small>
+          {modules.map(([key, title, hint]) => (
+            <div className="cols mt-3" key={key}>
+              <label>
+                {title} · 模型
+                <input
+                  name={"model_" + key}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  maxLength={119}
+                  placeholder={hint}
+                  defaultValue={ai.profiles?.[key]?.model || ""}
+                />
+              </label>
+              <label>
+                {title} · 思考强度
+                <select
+                  name={"effort_" + key}
+                  defaultValue={ai.profiles?.[key]?.effort || ""}
+                >
+                  {efforts.map(([v, label]) => (
+                    <option key={v} value={v}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          ))}
+        </div>
         <small>
           {ai.ready ? "密钥已配置" : "密钥未配置"}。测试已保存的连接会消耗 1
           次今日额度。

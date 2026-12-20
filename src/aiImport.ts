@@ -2,20 +2,22 @@ export const AI_CHUNK_CHARS = 6000;
 export const AI_CHUNK_QUESTIONS = 30;
 export const AI_WORKERS = 2;
 
-const PART = /^\s*第\s*[一二三四五六七八九十\d]+\s*部分[：:]?[^\n]*$/;
+const PART =
+  /^\s*(?:#{1,6}\s+)?第\s*[一二三四五六七八九十\d]+\s*部分[：:]?[^\n]*$/;
 const SECTION_KIND =
-  "单项选择题|多项选择题|不定项选择题|选择题|单选题|多选题|判断题|填空题|简答题|计算题|应用题|论述题|编程题|程序题|程序设计题";
+  "单项选择题|多项选择题|不定项选择题|选择题|单选题|多选题|判断题|填空题|简答题|计算题|应用题|操作题|论述题|编程题|程序题|程序设计题|改错题|程序改错题|程序填空题";
 const SECTION = new RegExp(
   "^(?:" +
-    "\\s*(?:(?:[（(]?[一二三四五六七八九十]+[）)]?|[（(]\\d+[）)])\\s*[．.、:：]?\\s*)?" +
+    "\\s*(?:#{1,6}\\s+)?(?:(?:[（(]?[一二三四五六七八九十]+[）)]?|[（(]\\d+[）)])\\s*[．.、:：]?\\s*)?" +
     "(?:" +
     SECTION_KIND +
     ")\\s*(?:[（(][^\\n]*)?\\s*[:：]?\\s*" +
-    "|\\s*第\\s*[^\\n]{1,12}章[^\\n]*" +
+    "|\\s*(?:#{1,6}\\s+)?第\\s*[^\\n]{1,12}章[^\\n]*" +
     ")$",
 );
-const QUESTION = /^\s*(?:第\s*)?\d+\s*(?:[.、．)）]|题[:：]?)\s*/;
-const ANSWER_KEY = /\n\s*(?:参考答案|答案速查|答案汇总)\s*[:：]?\s*(?:\n|$)/g;
+const QUESTION = /^\s*(?:#{1,6}\s+)?(?:第\s*)?\d+\s*(?:[.、．)）]|题[:：]?)\s*/;
+const ANSWER_KEY =
+  /\n\s*(?:#{1,3}\s+)?(?:完整)?(?:参考答案|答案速查|答案汇总|答案与解析|参考答案与解析)[^\n]*(?:\n|$)/g;
 
 const JUDGE_TRUE = new Set([
   "A",
@@ -100,7 +102,7 @@ function answerTail(text: string) {
   // must ride along with every piece so each question can be matched.
   if ((head.match(/答案\s*[:：]/g) || []).length >= 2)
     return { head, tail: "" };
-  if (tail.length > 4000) return null;
+  if (tail.length > 12000) return null;
   return { head, tail };
 }
 
@@ -142,7 +144,19 @@ export function splitForAi(text: string): string[] {
   };
 
   start();
+  let inFence = false;
   for (const line of lines) {
+    if (line.trim().startsWith("```")) {
+      inFence = !inFence;
+      cur.push(line);
+      size += line.length + 1;
+      continue;
+    }
+    if (inFence) {
+      cur.push(line);
+      size += line.length + 1;
+      continue;
+    }
     const isPart = PART.test(line);
     const isSection = SECTION.test(line);
     if ((isPart || isSection) && (count > 0 || size > 300)) {
@@ -216,8 +230,19 @@ export function parseAiArray(raw: string): unknown[] {
     throw Error("AI 返回内容不是题目 JSON，请重试");
   let value: unknown;
   try {
-    value = JSON.parse(source.slice(start, end + 1));
+    const parsed = JSON.parse(source.slice(start, end + 1));
+    value = parsed;
   } catch {
+    const objStart = source.indexOf("{");
+    const objEnd = source.lastIndexOf("}");
+    if (objStart >= 0 && objEnd > objStart) {
+      try {
+        const obj = JSON.parse(source.slice(objStart, objEnd + 1));
+        if (Array.isArray(obj?.questions)) return obj.questions;
+      } catch {
+        // fall through to standard error
+      }
+    }
     throw Error("AI 返回内容不是有效的题目 JSON，请重试");
   }
   if (!Array.isArray(value)) throw Error("AI 返回内容不是题目 JSON，请重试");
