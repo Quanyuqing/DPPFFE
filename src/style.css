@@ -938,7 +938,7 @@ textarea {
   max-height: 100dvh;
   overflow: auto;
 }
-.answerSide small {
+.answerSide > small {
   display: block;
   margin-top: 8px;
 }
@@ -1749,6 +1749,9 @@ textarea {
   font-weight: 600;
 }
 .sheetFilters button small {
+  display: inline;
+  margin: 0;
+  line-height: 1;
   color: inherit;
   font-size: 11px;
 }
