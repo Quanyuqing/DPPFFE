@@ -482,7 +482,7 @@ button.primaryCta {
   display: grid;
   grid-template-columns:
     minmax(160px, 1.55fr) minmax(100px, 1fr) minmax(64px, 0.75fr)
-    minmax(120px, auto);
+    168px;
   align-items: center;
   gap: 32px;
   padding: 17px 0;
@@ -1241,10 +1241,7 @@ textarea {
   }
   .courseRow {
     gap: 16px;
-    grid-template-columns: minmax(155px, 1.5fr) minmax(84px, 0.9fr) minmax(
-        120px,
-        auto
-      );
+    grid-template-columns: minmax(155px, 1.5fr) minmax(84px, 0.9fr) 168px;
   }
   .rowTime {
     display: none;
