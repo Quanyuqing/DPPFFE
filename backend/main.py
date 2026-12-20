@@ -522,6 +522,38 @@ def admin_edit(cid: str, data: Course, u=Depends(admin)):
     return write_course(cid, data, u, True)
 
 
+@app.post("/api/course/{cid}/fork")
+def fork_course(cid: str, u=Depends(auth)):
+    with db() as c:
+        row = accessible(c, u["id"], cid)
+        src = load(row["body"])
+        new_id = uid()
+        suffix = "（副本）"
+        base_name = (src.get("name") or "未命名课程").strip()
+        if not base_name.endswith(suffix):
+            name = (
+                (base_name[: 64 - len(suffix)] + suffix)
+                if len(base_name) + len(suffix) > 64
+                else (base_name + suffix)
+            )
+        else:
+            name = base_name[:64]
+        questions = [{**q, "id": uid()} for q in src.get("questions", [])]
+        body = dump(
+            dict(
+                id=new_id,
+                name=name,
+                description=src.get("description", ""),
+                questions=questions,
+            )
+        )
+        c.execute(
+            "INSERT INTO courses VALUES(?,?,?,?,?,1)",
+            (new_id, u["id"], uid(), 0, body),
+        )
+        return new_id
+
+
 @app.post("/api/course/{cid}")
 def edit(cid: str, data: Course, u=Depends(auth)):
     return write_course(cid, data, u, False)

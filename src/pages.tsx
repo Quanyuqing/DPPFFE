@@ -12,6 +12,7 @@ import { Input } from "./components/ui/input";
 import {
   ArrowRight,
   Settings2,
+  Copy,
   CalendarDays,
   BookOpen,
   Share2,
@@ -125,7 +126,22 @@ function SetupBody({
     [mins, V] = useState(45),
     [keepOrder, K] = useState(!!defaultPaper),
     [showCustom, SC] = useState(papers.length === 0),
-    [share, S] = useState(false);
+    [share, S] = useState(false),
+    [forking, FK] = useState(false);
+  async function forkCourse() {
+    if (forking) return;
+    FK(true);
+    try {
+      const newId = await api<string>("course/" + c.id + "/fork", {});
+      await refresh();
+      notify("已复制到「我的课程」，现在可以自由导入和编辑");
+      go("manage/" + newId);
+    } catch (e) {
+      notify(e);
+    } finally {
+      FK(false);
+    }
+  }
   const scoped = paper
     ? c.index.filter((q) => splitPaper(q.chapter)[0] === paper)
     : c.index;
@@ -181,10 +197,19 @@ function SetupBody({
           </div>
         </div>
         <div className="row">
-          {c.mine && (
+          {c.mine ? (
             <Button variant="outline" onClick={() => go("manage/" + c.id)}>
               <Settings2 />
               管理
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              disabled={forking}
+              onClick={() => void forkCourse()}
+            >
+              <Copy />
+              {forking ? "复制中…" : "复制为我的课程"}
             </Button>
           )}
           {c.code && (

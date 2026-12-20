@@ -133,3 +133,63 @@ class Tests(unittest.TestCase):
                     messages=[{"role": "user", "content": "提示"}],
                 ).text,
             )
+
+    def test_fork_course(self):
+        cid = self.post(
+            "course/new",
+            name="共享课程",
+            description="原始简介",
+            questions=[
+                dict(
+                    id="q1",
+                    kind="单选题",
+                    chapter="第一章",
+                    stem="题干",
+                    options=["A. 1", "B. 2"],
+                    answer="A",
+                    analysis="",
+                )
+            ],
+            public=False,
+            rev=0,
+        ).json()
+        code = self.c.get(f"/api/course/{cid}").json()["code"]
+        peer = TestClient(main.app, headers={"x-study": "1"})
+        peer.get("/api/home")
+        self.assertTrue(peer.post("/api/join", json={"code": code}).is_success)
+        # Peer cannot edit original course
+        self.assertEqual(
+            peer.post(
+                f"/api/course/{cid}",
+                json=dict(
+                    name="改名", description="", questions=[], public=False, rev=1
+                ),
+            ).status_code,
+            403,
+        )
+        # Peer forks into own editable private course
+        forked_id = peer.post(f"/api/course/{cid}/fork").json()
+        self.assertNotEqual(forked_id, cid)
+        forked = peer.get(f"/api/course/{forked_id}").json()
+        self.assertTrue(forked["mine"])
+        self.assertFalse(forked["public"])
+        self.assertEqual(forked["name"], "共享课程（副本）")
+        self.assertEqual(len(forked["questions"]), 1)
+        self.assertNotEqual(
+            forked["questions"][0]["id"],
+            self.c.get(f"/api/course/{cid}").json()["questions"][0]["id"],
+        )
+        # Peer can edit forked course without affecting original
+        self.assertTrue(
+            peer.post(
+                f"/api/course/{forked_id}",
+                json=dict(
+                    name="我的自建版",
+                    description="补充说明",
+                    questions=forked["questions"],
+                    public=False,
+                    rev=forked["rev"],
+                ),
+            ).is_success
+        )
+        self.assertEqual(self.c.get(f"/api/course/{cid}").json()["name"], "共享课程")
