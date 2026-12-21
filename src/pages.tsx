@@ -34,6 +34,7 @@ import {
   pct,
   stat,
   chapterStats,
+  LOOSE_PAPER,
   coursePapers,
   matchPaper,
   paperStat,
@@ -110,6 +111,18 @@ function SetupBody({
 }) {
   const { state: s } = useHome();
   const papers = coursePapers(c);
+  const namedPapers = papers.filter((p) => p !== LOOSE_PAPER);
+  const hasLoose = papers.includes(LOOSE_PAPER);
+  const looseItems = hasLoose
+    ? c.index.filter((q) => !q.chapter.includes(" / "))
+    : [];
+  const looseChapters = [...new Set(looseItems.map((q) => q.chapter))];
+  const [looseChap, LC] = useState("");
+  const activeLooseChap = looseChapters.includes(looseChap) ? looseChap : "";
+  const looseScoped = activeLooseChap
+    ? looseItems.filter((q) => q.chapter === activeLooseChap)
+    : looseItems;
+  const looseUnseen = looseScoped.filter((q) => !s.marks[q.id]);
   const defaultPaper =
     initialPaper && papers.includes(initialPaper)
       ? initialPaper
@@ -222,23 +235,23 @@ function SetupBody({
       </div>
       {!exam ? (
         <>
-          {papers.length > 0 && (
+          {namedPapers.length > 0 && (
             <section className="paperSection">
               <div className="sectionHead">
                 <h2>套卷清单</h2>
                 <small>
                   已完成{" "}
                   {
-                    papers.filter((p) => {
+                    namedPapers.filter((p) => {
                       const st = paperStat(c, s, p);
                       return st.total > 0 && st.n === st.total;
                     }).length
                   }{" "}
-                  / {papers.length} 套 · 每套独立记录进度
+                  / {namedPapers.length} 套 · 每套独立记录进度
                 </small>
               </div>
               <div className="paperList">
-                {papers.map((p) => {
+                {namedPapers.map((p) => {
                   const st = paperStat(c, s, p);
                   const doneAll = st.total > 0 && st.n === st.total;
                   return (
@@ -283,41 +296,151 @@ function SetupBody({
                   );
                 })}
               </div>
-              <div className="row wrap mt-3">
-                {stat(c, s).wrong > 0 && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      start(
-                        c,
-                        build(
-                          c,
-                          "错题",
-                          c.index
-                            .filter((q) => s.marks[q.id]?.ok === false)
-                            .map((q) => q.id),
-                        ),
-                      )
-                    }
-                  >
-                    本课错题专练（{stat(c, s).wrong} 题）
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => SC(!showCustom)}
-                >
-                  {showCustom ? "收起自定义筛选" : "自定义筛选 / 跨卷混刷"}
-                  {showCustom ? (
-                    <ChevronDown size={15} />
-                  ) : (
-                    <ChevronRight size={15} />
-                  )}
-                </Button>
-              </div>
             </section>
+          )}
+          {hasLoose &&
+            (() => {
+              const st = paperStat(c, s, LOOSE_PAPER);
+              const batch = Math.min(
+                20,
+                looseUnseen.length || looseScoped.length,
+              );
+              const pickBatch = () => {
+                const pool = looseUnseen.length
+                  ? looseUnseen.slice(0, batch)
+                  : shuffle(looseScoped).slice(0, batch);
+                const label = activeLooseChap
+                  ? `${activeLooseChap} · ${looseUnseen.length ? "未刷" : "随机"} ${pool.length} 题`
+                  : `补充题库 · ${looseUnseen.length ? "未刷" : "随机"} ${pool.length} 题`;
+                start(
+                  c,
+                  build(
+                    c,
+                    label,
+                    pool.map((q) => q.id),
+                  ),
+                );
+              };
+              const pickAll = () => {
+                if (!activeLooseChap) {
+                  startPaper(c, LOOSE_PAPER, st.total > 0 && st.n === st.total);
+                  return;
+                }
+                const ids = looseScoped.map((q) => q.id);
+                const r = build(c, `顺序 · ${activeLooseChap}`, ids);
+                r.pos = Math.max(
+                  0,
+                  ids.findIndex((qid) => !s.marks[qid]),
+                );
+                start(c, r);
+              };
+              return (
+                <section className="paperSection">
+                  <div className="sectionHead">
+                    <h2>补充题库</h2>
+                    <small>
+                      已答 {st.n} / {st.total} 题
+                      {st.n > 0 ? ` · 掌握 ${pct(st.right, st.n)}` : ""}
+                      {st.wrong > 0 ? ` · 错 ${st.wrong}` : ""}
+                    </small>
+                  </div>
+                  <div className="paperCard stack">
+                    <Line n={st.n} total={st.total} />
+                    {looseChapters.length > 1 && (
+                      <div className="sheetFilters">
+                        <button
+                          type="button"
+                          className={!activeLooseChap ? "active" : ""}
+                          onClick={() => LC("")}
+                        >
+                          全部 <small>{looseItems.length}</small>
+                        </button>
+                        {looseChapters.map((ch) => (
+                          <button
+                            key={ch}
+                            type="button"
+                            className={activeLooseChap === ch ? "active" : ""}
+                            onClick={() => LC(ch)}
+                          >
+                            {ch}{" "}
+                            <small>
+                              {
+                                looseItems.filter((q) => q.chapter === ch)
+                                  .length
+                              }
+                            </small>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="row wrap">
+                      <Button size="sm" onClick={pickBatch}>
+                        {looseUnseen.length
+                          ? `刷 ${batch} 道未刷题`
+                          : `随机重刷 ${batch} 题`}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={pickAll}>
+                        {!activeLooseChap && (st.activeRun || st.n > 0)
+                          ? st.n === st.total
+                            ? "从头重刷"
+                            : "顺序继续"
+                          : `顺序全刷（${looseScoped.length} 题）`}
+                      </Button>
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
+          {papers.length > 0 && (
+            <div className="row wrap">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const n = Math.min(20, c.index.length);
+                  start(
+                    c,
+                    build(
+                      c,
+                      `全课随机 ${n} 题`,
+                      shuffle(c.index)
+                        .slice(0, n)
+                        .map((q) => q.id),
+                    ),
+                  );
+                }}
+              >
+                全课随机刷 {Math.min(20, c.index.length)} 题
+              </Button>
+              {stat(c, s).wrong > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    start(
+                      c,
+                      build(
+                        c,
+                        "错题",
+                        c.index
+                          .filter((q) => s.marks[q.id]?.ok === false)
+                          .map((q) => q.id),
+                      ),
+                    )
+                  }
+                >
+                  本课错题专练（{stat(c, s).wrong} 题）
+                </Button>
+              )}
+              <Button variant="ghost" size="sm" onClick={() => SC(!showCustom)}>
+                {showCustom ? "收起自定义筛选" : "自定义筛选 / 跨卷混刷"}
+                {showCustom ? (
+                  <ChevronDown size={15} />
+                ) : (
+                  <ChevronRight size={15} />
+                )}
+              </Button>
+            </div>
           )}
           {showCustom && (
             <>

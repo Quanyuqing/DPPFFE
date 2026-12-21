@@ -1844,6 +1844,12 @@ textarea {
 .paperCard.compact {
   padding: 10px 12px;
 }
+.paperCard.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
 .paperCard .progress {
   margin-top: 8px;
   height: 3px;
