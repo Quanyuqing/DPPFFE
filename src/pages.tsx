@@ -35,6 +35,7 @@ import {
   stat,
   chapterStats,
   coursePapers,
+  matchPaper,
   paperStat,
   startPaper,
   streak,
@@ -143,7 +144,7 @@ function SetupBody({
     }
   }
   const scoped = paper
-    ? c.index.filter((q) => splitPaper(q.chapter)[0] === paper)
+    ? c.index.filter((q) => matchPaper(q.chapter, paper))
     : c.index;
   const chapters = [...new Set(scoped.map((q) => q.chapter))],
     types = [...new Set(scoped.map((q) => q.kind))];
@@ -168,7 +169,7 @@ function SetupBody({
     P(next);
     H("");
     const list = next
-      ? c.index.filter((q) => splitPaper(q.chapter)[0] === next)
+      ? c.index.filter((q) => matchPaper(q.chapter, next))
       : c.index;
     const nextTypes = [...new Set(list.map((q) => q.kind))];
     A(
@@ -334,8 +335,8 @@ function SetupBody({
                   >
                     <option value="">全部试卷（{c.count} 题）</option>
                     {papers.map((x) => {
-                      const n = c.index.filter(
-                        (q) => splitPaper(q.chapter)[0] === x,
+                      const n = c.index.filter((q) =>
+                        matchPaper(q.chapter, x),
                       ).length;
                       return (
                         <option key={x} value={x}>
@@ -464,8 +465,8 @@ function SetupBody({
               >
                 <option value="">全部试卷（跨卷随机抽题）</option>
                 {papers.map((x) => {
-                  const n = c.index.filter(
-                    (q) => splitPaper(q.chapter)[0] === x,
+                  const n = c.index.filter((q) =>
+                    matchPaper(q.chapter, x),
                   ).length;
                   return (
                     <option key={x} value={x}>

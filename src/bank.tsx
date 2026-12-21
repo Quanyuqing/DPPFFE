@@ -29,6 +29,8 @@ import {
   stream,
   kinds,
   solve,
+  LOOSE_PAPER,
+  matchPaper,
   type Q,
   type Full,
 } from "./store";
@@ -559,13 +561,17 @@ function Workspace({
   );
   const paperGroups = useMemo(() => {
     const counts = new Map<string, number>();
+    let loose = 0;
     for (const q of qs) {
       const idx = q.chapter.indexOf(" / ");
       if (idx > 0) {
         const g = q.chapter.slice(0, idx);
         counts.set(g, (counts.get(g) || 0) + 1);
+      } else {
+        loose++;
       }
     }
+    if (counts.size > 0 && loose > 0) counts.set(LOOSE_PAPER, loose);
     return [...counts.entries()];
   }, [qs]);
   const activePaper = paperGroups.some(([g]) => g === paperFilter)
@@ -573,29 +579,39 @@ function Workspace({
     : "";
   const result = qs.filter(
       (q) =>
-        (!activePaper || q.chapter.startsWith(activePaper + " / ")) &&
+        (!activePaper || matchPaper(q.chapter, activePaper)) &&
         (q.stem + q.chapter + q.kind)
           .toLowerCase()
           .includes(search.trim().toLowerCase()),
     ),
     p = Math.min(page, Math.max(0, Math.ceil(result.length / 20) - 1));
   function renamePaper(oldName: string) {
-    const next = prompt(`重命名「${oldName}」（填已有卷名可合并）：`, oldName);
+    const next = prompt(
+      oldName === LOOSE_PAPER
+        ? `将「${oldName}」归入指定卷名：`
+        : `重命名「${oldName}」（填已有卷名可合并）：`,
+      oldName === LOOSE_PAPER ? "" : oldName,
+    );
     const trimmed = (next || "").trim().slice(0, 24);
     if (!trimmed || trimmed === oldName) return;
     set(
-      qs.map((q) =>
-        q.chapter.startsWith(oldName + " / ")
+      qs.map((q) => {
+        if (oldName === LOOSE_PAPER) {
+          return !q.chapter.includes(" / ")
+            ? { ...q, chapter: `${trimmed} / ${q.chapter}` }
+            : q;
+        }
+        return q.chapter.startsWith(oldName + " / ")
           ? { ...q, chapter: trimmed + q.chapter.slice(oldName.length) }
-          : q,
-      ),
+          : q;
+      }),
     );
     PF(trimmed);
     notify(`已更新为「${trimmed}」`);
   }
   function removePaper(target: string) {
     if (!confirm(`从当前草稿移除「${target}」的全部题目？`)) return;
-    set(qs.filter((q) => !q.chapter.startsWith(target + " / ")));
+    set(qs.filter((q) => !matchPaper(q.chapter, target)));
     PF("");
     notify(`已移除「${target}」`);
   }

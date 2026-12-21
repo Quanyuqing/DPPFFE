@@ -313,8 +313,14 @@ export function current(c: Course, s: State) {
   const run = s.runs[c.id];
   return run?.rev === c.rev && !run.finished ? run : undefined;
 }
+export const LOOSE_PAPER = "零散题库";
+export function matchPaper(chapter: string, paper: string) {
+  if (!paper) return true;
+  if (paper === LOOSE_PAPER) return !chapter.includes(" / ");
+  return chapter.startsWith(paper + " / ");
+}
 export function coursePapers(c: Course) {
-  return [
+  const named = [
     ...new Set(
       c.index
         .map((q) => {
@@ -324,9 +330,13 @@ export function coursePapers(c: Course) {
         .filter(Boolean),
     ),
   ];
+  if (named.length && c.index.some((q) => !q.chapter.includes(" / "))) {
+    named.push(LOOSE_PAPER);
+  }
+  return named;
 }
 export function paperStat(c: Course, s: State, paper: string) {
-  const items = c.index.filter((q) => q.chapter.startsWith(paper + " / "));
+  const items = c.index.filter((q) => matchPaper(q.chapter, paper));
   const marks = items.map((q) => s.marks[q.id]).filter(Boolean);
   const pr = s.paperRuns?.[`${c.id}::${paper}`];
   const activeRun = pr?.rev === c.rev && !pr.finished ? pr : undefined;
