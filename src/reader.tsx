@@ -8,6 +8,9 @@ import {
   Play,
   ChevronDown,
   ChevronUp,
+  RotateCcw,
+  Check,
+  X,
 } from "lucide-react";
 import {
   useHome,
@@ -15,6 +18,7 @@ import {
   go,
   start,
   build,
+  record,
   coursePapers,
   matchPaper,
   type Full,
@@ -29,6 +33,13 @@ function stripPaper(chapter: string) {
   const idx = chapter.indexOf(" / ");
   return idx > 0 ? chapter.slice(idx + 3) : chapter;
 }
+
+type LocalAnswer = {
+  draft: string;
+  done: boolean;
+  ok?: boolean;
+  shown?: boolean;
+};
 
 export default function Reader({
   id,
@@ -50,8 +61,9 @@ function ReaderBody({ c, initialPaper }: { c: Full; initialPaper: string }) {
   );
   const [chapter, setChapter] = useState("");
   const [query, setQuery] = useState("");
-  const [showAns, setShowAns] = useState(true);
-  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  // false = 边浏览边做题（默认隐藏未做题答案），true = 背题通读（全部显示答案）
+  const [showAns, setShowAns] = useState(false);
+  const [answers, setAnswers] = useState<Record<string, LocalAnswer>>({});
 
   const scoped = useMemo(
     () =>
@@ -102,6 +114,61 @@ function ReaderBody({ c, initialPaper }: { c: Full; initialPaper: string }) {
     return list;
   }, [filtered, paper]);
 
+  const doneCount = filtered.filter((q) => answers[q.id]?.done).length;
+  const rightCount = filtered.filter((q) => answers[q.id]?.ok === true).length;
+  const wrongCount = filtered.filter((q) => answers[q.id]?.ok === false).length;
+
+  function gradeChoice(q: Q, draft: string): boolean | undefined {
+    const target = (q.answer || "").toUpperCase().replace(/[^A-H]/g, "");
+    if (!target) return undefined;
+    const picked = draft.toUpperCase().replace(/[^A-H]/g, "");
+    return [...picked].sort().join("") === [...target].sort().join("");
+  }
+
+  function submitChoice(q: Q, draft: string) {
+    const ok = gradeChoice(q, draft);
+    setAnswers((prev) => ({
+      ...prev,
+      [q.id]: { draft, done: true, ok, shown: true },
+    }));
+    if (ok !== undefined) {
+      change(record(s, [[q.id, ok]]));
+    }
+  }
+
+  function pickOption(q: Q, letter: string) {
+    const cur = answers[q.id];
+    if (cur?.done || showAns) return;
+    if (q.kind === "多选题") {
+      const prevDraft = cur?.draft || "";
+      const nextDraft = prevDraft.includes(letter)
+        ? prevDraft.replace(letter, "")
+        : [...(prevDraft + letter)].sort().join("");
+      setAnswers((prev) => ({
+        ...prev,
+        [q.id]: { draft: nextDraft, done: false, shown: cur?.shown },
+      }));
+    } else {
+      submitChoice(q, letter);
+    }
+  }
+
+  function selfGrade(q: Q, ok: boolean) {
+    setAnswers((prev) => ({
+      ...prev,
+      [q.id]: { draft: prev[q.id]?.draft || "", done: true, ok, shown: true },
+    }));
+    change(record(s, [[q.id, ok]]));
+  }
+
+  function resetOne(qid: string) {
+    setAnswers((prev) => {
+      const next = { ...prev };
+      delete next[qid];
+      return next;
+    });
+  }
+
   function startFrom(q: Q) {
     const ids = filtered.map((item) => item.id);
     const pos = Math.max(0, ids.indexOf(q.id));
@@ -133,19 +200,32 @@ function ReaderBody({ c, initialPaper }: { c: Full; initialPaper: string }) {
             {c.name}
             {paper ? ` · ${paper}` : ""}
           </strong>
-          <small className="muted">共 {filtered.length} 题</small>
+          <small className="muted">
+            共 {filtered.length} 题
+            {doneCount > 0
+              ? ` · 已做 ${doneCount}（对 ${rightCount} / 错 ${wrongCount}）`
+              : ""}
+          </small>
         </div>
         <div className="row wrap">
+          {doneCount > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setAnswers({})}
+              title="清空本页临时作答状态（不影响历史学习统计）"
+            >
+              <RotateCcw />
+              重做本页
+            </Button>
+          )}
           <Button
             variant={showAns ? "default" : "outline"}
             size="sm"
-            onClick={() => {
-              setShowAns((v) => !v);
-              setRevealed({});
-            }}
+            onClick={() => setShowAns((v) => !v)}
           >
             {showAns ? <Eye /> : <EyeOff />}
-            {showAns ? "答案已显示" : "已隐藏答案"}
+            {showAns ? "背题模式（显示答案）" : "做题模式（点选即判）"}
           </Button>
           <Button variant="outline" size="sm" onClick={() => window.print()}>
             <Printer />
@@ -203,7 +283,9 @@ function ReaderBody({ c, initialPaper }: { c: Full; initialPaper: string }) {
           </h1>
           <p className="muted">
             {c.description ? `${c.description} · ` : ""}共 {filtered.length} 题
-            {showAns ? "（含参考答案与解析）" : "（纯卷面模式）"}
+            {showAns
+              ? "（背题模式：含参考答案与解析）"
+              : "（做题模式：直接点击选项即可作答判分，进度自动同步错题本）"}
           </p>
         </header>
 
@@ -215,18 +297,43 @@ function ReaderBody({ c, initialPaper }: { c: Full; initialPaper: string }) {
               <h2 className="readerSecTitle">{sec.title}</h2>
               {sec.items.map(({ q, num }) => {
                 const fav = s.favs.includes(q.id);
-                const ansVisible = showAns || !!revealed[q.id];
+                const cur = answers[q.id];
+                const ansVisible = showAns || !!cur?.shown || !!cur?.done;
                 const ansSet = new Set(
                   (q.answer || "").toUpperCase().replace(/[^A-H]/g, ""),
                 );
+                const pickedSet = new Set((cur?.draft || "").split(""));
+                const interactive = !showAns && !cur?.done;
+
                 return (
                   <div key={q.id} className="readerQ">
                     <div className="readerQHead">
-                      <div className="row">
+                      <div className="row wrap">
                         <span className="readerNum">{num}.</span>
                         <span className="tag">{q.kind}</span>
+                        {cur?.done && cur.ok === true && (
+                          <span className="readerBadge ok">
+                            <Check size={12} /> 答对
+                          </span>
+                        )}
+                        {cur?.done && cur.ok === false && (
+                          <span className="readerBadge no">
+                            <X size={12} /> 答错
+                          </span>
+                        )}
                       </div>
                       <div className="row noPrint">
+                        {cur?.done && (
+                          <button
+                            type="button"
+                            className="readerMiniBtn"
+                            title="清空本题作答并重做"
+                            onClick={() => resetOne(q.id)}
+                          >
+                            <RotateCcw size={12} />
+                            重做
+                          </button>
+                        )}
                         <button
                           type="button"
                           className={`icon ${fav ? "on" : ""}`}
@@ -238,11 +345,11 @@ function ReaderBody({ c, initialPaper }: { c: Full; initialPaper: string }) {
                         <button
                           type="button"
                           className="readerMiniBtn"
-                          title="从本题开始刷题"
+                          title="从本题切入单题刷题模式"
                           onClick={() => startFrom(q)}
                         >
                           <Play size={12} />
-                          从此题刷
+                          单题刷
                         </button>
                       </div>
                     </div>
@@ -255,13 +362,35 @@ function ReaderBody({ c, initialPaper }: { c: Full; initialPaper: string }) {
                       <ol className="readerOpts">
                         {q.options.map((opt, idx) => {
                           const letter = ABC[idx] || String(idx + 1);
+                          const isPicked = pickedSet.has(letter);
                           const isRight = ansVisible && ansSet.has(letter);
+                          const isWrongPick =
+                            cur?.done && isPicked && !ansSet.has(letter);
+                          const cls = [
+                            "readerOpt",
+                            interactive ? "clickable" : "",
+                            isRight ? "right" : "",
+                            isWrongPick ? "wrong" : "",
+                            !cur?.done && isPicked ? "picked" : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ");
                           return (
                             <li
                               key={idx}
-                              className={
-                                isRight ? "readerOpt right" : "readerOpt"
-                              }
+                              className={cls}
+                              role={interactive ? "button" : undefined}
+                              tabIndex={interactive ? 0 : undefined}
+                              onClick={() => pickOption(q, letter)}
+                              onKeyDown={(e) => {
+                                if (
+                                  interactive &&
+                                  (e.key === "Enter" || e.key === " ")
+                                ) {
+                                  e.preventDefault();
+                                  pickOption(q, letter);
+                                }
+                              }}
                             >
                               <span className="readerOptKey">{letter}.</span>
                               <div className="min-w-0 flex-1">
@@ -273,20 +402,38 @@ function ReaderBody({ c, initialPaper }: { c: Full; initialPaper: string }) {
                       </ol>
                     )}
 
+                    {interactive &&
+                      q.kind === "多选题" &&
+                      q.options.length > 0 && (
+                        <div className="mt-2 noPrint">
+                          <Button
+                            size="sm"
+                            disabled={!cur?.draft}
+                            onClick={() => submitChoice(q, cur?.draft || "")}
+                          >
+                            提交本题{cur?.draft ? `（已选 ${cur.draft}）` : ""}
+                          </Button>
+                        </div>
+                      )}
+
                     {ansVisible ? (
                       <div className="readerAns">
                         <div className="row wrap justify-between">
                           <strong>
                             答案：{q.answer ? q.answer : "待补充"}
                           </strong>
-                          {!showAns && (
+                          {!showAns && !cur?.done && (
                             <button
                               type="button"
                               className="readerMiniBtn noPrint"
                               onClick={() =>
-                                setRevealed((prev) => ({
+                                setAnswers((prev) => ({
                                   ...prev,
-                                  [q.id]: false,
+                                  [q.id]: {
+                                    draft: prev[q.id]?.draft || "",
+                                    done: false,
+                                    shown: false,
+                                  },
                                 }))
                               }
                             >
@@ -300,6 +447,23 @@ function ReaderBody({ c, initialPaper }: { c: Full; initialPaper: string }) {
                             <Rich text={q.explanation} />
                           </div>
                         )}
+                        {!showAns && !cur?.done && !q.options.length && (
+                          <div className="row wrap mt-3 noPrint">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => selfGrade(q, false)}
+                            >
+                              没掌握（记入错题）
+                            </Button>
+                            <Button
+                              size="sm"
+                              onClick={() => selfGrade(q, true)}
+                            >
+                              掌握了
+                            </Button>
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <div className="mt-2 noPrint">
@@ -307,11 +471,18 @@ function ReaderBody({ c, initialPaper }: { c: Full; initialPaper: string }) {
                           type="button"
                           className="readerMiniBtn"
                           onClick={() =>
-                            setRevealed((prev) => ({ ...prev, [q.id]: true }))
+                            setAnswers((prev) => ({
+                              ...prev,
+                              [q.id]: {
+                                draft: prev[q.id]?.draft || "",
+                                done: false,
+                                shown: true,
+                              },
+                            }))
                           }
                         >
                           <ChevronDown size={13} />
-                          查看本题答案
+                          查看答案与解析
                         </button>
                       </div>
                     )}
