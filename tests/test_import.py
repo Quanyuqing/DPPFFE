@@ -416,3 +416,42 @@ int sum = 55;
         )
         self.assertTrue(without_prefix.is_success)
         self.assertNotIn(" / ", without_prefix.json()[0]["chapter"])
+
+    def test_markdown_inline_bold_answers_and_placeholders(self):
+        md = """# 补充题汇总
+
+## 单选题
+
+### 1. 微型计算机的发展是以______技术为特征标志。
+
+来源：随机卷第1题
+
+- A. `操作系统`
+- B. `微处理器`
+- C. `磁盘`
+- D. `软件`
+
+**答案：B**
+
+注：这是补充说明。
+
+## 改错题
+
+### 1. 素数统计
+
+```c
+int main() { return 0; }
+```
+
+**标准答案：暂未收录。**
+"""
+        qs = parse(md)
+        self.assertEqual(len(qs), 2)
+        self.assertEqual(qs[0]["kind"], "单选题")
+        self.assertEqual(qs[0]["answer"], "B")
+        self.assertEqual(qs[0]["options"][3], "`软件`")
+        self.assertIn("补充说明", qs[0]["explanation"])
+        self.assertEqual(qs[1]["kind"], "编程题")
+        self.assertEqual(qs[1]["answer"], "")
+        self.assertNotIn("暂未收录", qs[1]["stem"])
+        self.assertIn("```c", qs[1]["stem"])

@@ -403,16 +403,29 @@ def _parse_md_answer_tail(tail_text):
     return answers, explanations, section_answers
 
 
+_MD_INLINE_ANS = re.compile(
+    r"^\s*(?:\*{1,2})?\s*(?:参考|标准|正确)?答案\s*[：:]\s*(.+?)\s*(?:\*{1,2})?\s*$"
+)
+_MD_INLINE_EXP = re.compile(
+    r"^\s*(?:>\s*)?(?:\*{1,2})?\s*(?:答案解析|解析|详解|注)\s*[：:]\s*(.+?)\s*(?:\*{1,2})?\s*$"
+)
+_EMPTY_ANS_PLACEHOLDERS = {"暂未收录", "待补充", "无", "暂无", "略"}
+
+
 def _split_md_question(lines):
     stem_lines = []
     opts = []
     notes = []
+    inline_ans = ""
+    after_meta = False
     in_fence = False
     for raw in lines:
         s = raw.strip()
         if s.startswith("```"):
             in_fence = not in_fence
-            if opts:
+            if after_meta:
+                notes.append(raw)
+            elif opts:
                 opts[-1] += "\n" + raw
             else:
                 stem_lines.append(raw)
@@ -420,23 +433,36 @@ def _split_md_question(lines):
         if not in_fence:
             if s == "---":
                 continue
+            am = _MD_INLINE_ANS.match(raw)
+            if am:
+                val = re.sub(r"^\*{1,2}|\*{1,2}$", "", am[1]).strip()
+                cleaned = re.sub(r"[。；;.!！]+$", "", val).strip()
+                if cleaned not in _EMPTY_ANS_PLACEHOLDERS:
+                    inline_ans = val
+                after_meta = True
+                continue
+            em = _MD_INLINE_EXP.match(raw)
+            if em and (opts or after_meta or re.match(r"^\s*>", raw)):
+                notes.append(re.sub(r"^\s*>\s*", "", raw).strip())
+                after_meta = True
+                continue
             m = MD_OPTION_LINE.match(raw)
-            if m and len(opts) < 8:
+            if m and not after_meta and len(opts) < 8:
                 expected = "ABCDEFGH"[len(opts)]
                 if m[1] == expected:
                     opts.append(m[2].strip())
                     continue
-            if opts and re.match(r"^\s*>\s*注[：:]", raw):
-                notes.append(re.sub(r"^\s*>\s*", "", raw).strip())
-                continue
-        if opts:
+        if after_meta:
+            if s:
+                notes.append(raw.rstrip())
+        elif opts:
             if s:
                 opts[-1] += "\n" + raw.rstrip()
         else:
             stem_lines.append(raw)
     stem = "\n".join(stem_lines).strip()
     note = "\n".join(notes).strip()
-    return stem, opts, note
+    return stem, opts, inline_ans, note
 
 
 def _parse_markdown_exam(text):
@@ -504,7 +530,7 @@ def _parse_markdown_exam(text):
 
         if sub_qs:
             for item in sub_qs:
-                stem, opts, note = _split_md_question(item["lines"])
+                stem, opts, inline_ans, note = _split_md_question(item["lines"])
                 if not stem:
                     continue
                 exp = explanations.get(item["n"], "")
@@ -514,7 +540,7 @@ def _parse_markdown_exam(text):
                     make(
                         stem,
                         opts,
-                        answers.get(item["n"], ""),
+                        inline_ans or answers.get(item["n"], ""),
                         chapter,
                         sec_kind,
                         exp,
