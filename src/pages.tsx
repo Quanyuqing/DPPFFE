@@ -210,7 +210,15 @@ function SetupBody({
             </small>
           </div>
         </div>
-        <div className="row">
+        <div className="row wrap">
+          <Button
+            variant="outline"
+            onClick={() => go("read/" + c.id)}
+            title="像 PDF / Word 一样上下滑动浏览全部题目"
+          >
+            <BookOpen />
+            通篇浏览
+          </Button>
           {c.mine ? (
             <Button variant="outline" onClick={() => go("manage/" + c.id)}>
               <Settings2 />
@@ -290,6 +298,15 @@ function SetupBody({
                           }
                         >
                           模考
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            go("read/" + c.id + "/" + encodeURIComponent(p))
+                          }
+                        >
+                          浏览
                         </Button>
                       </div>
                     </div>
@@ -385,6 +402,20 @@ function SetupBody({
                             ? "从头重刷"
                             : "顺序继续"
                           : `顺序全刷（${looseScoped.length} 题）`}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          go(
+                            "read/" +
+                              c.id +
+                              "/" +
+                              encodeURIComponent(LOOSE_PAPER),
+                          )
+                        }
+                      >
+                        通篇浏览
                       </Button>
                     </div>
                   </div>

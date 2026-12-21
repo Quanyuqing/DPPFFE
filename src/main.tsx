@@ -47,6 +47,7 @@ const ResetPassword = lazy(() =>
 );
 const Admin = lazy(() => import("./admin"));
 const Quiz = lazy(() => import("./quiz")),
+  Reader = lazy(() => import("./reader")),
   Tutor = lazy(() => import("./tutor")),
   Bank = lazy(() => import("./bank"));
 const pages = () => import("./pages");
@@ -90,6 +91,7 @@ const titles: Record<string, string> = {
   settings: "设置",
   admin: "管理后台",
   quiz: "刷题",
+  read: "通篇浏览",
   setup: "课程练习",
   manage: "题库管理",
   catalog: "管理题库",
@@ -230,6 +232,10 @@ function App() {
         return <Stats />;
       case "quiz":
         return <Quiz id={id} />;
+      case "read":
+        return (
+          <Reader id={id} initialPaper={sub ? decodeURIComponent(sub) : ""} />
+        );
       case "tutor":
         return <Tutor />;
       case "import":
