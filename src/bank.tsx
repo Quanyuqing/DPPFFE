@@ -613,7 +613,41 @@ function Workspace({
     if (!confirm(`从当前草稿移除「${target}」的全部题目？`)) return;
     set(qs.filter((q) => !matchPaper(q.chapter, target)));
     PF("");
-    notify(`已移除「${target}」`);
+    notify(`已移除「${target}」，记得点底部「保存」生效`);
+  }
+  function reimportPaper(target: string) {
+    if (
+      !confirm(
+        `清空「${target}」的全部旧题并重新导入？（导入完成并点「保存」后才会正式生效）`,
+      )
+    )
+      return;
+    set(qs.filter((q) => !matchPaper(q.chapter, target)));
+    PF("");
+    if (target === LOOSE_PAPER) {
+      BM("pool");
+      Paper("");
+    } else {
+      BM("merge");
+      Paper(target);
+    }
+    U(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    notify(`已清空「${target}」，请上传新文件`);
+  }
+  function clearAndReimport() {
+    if (
+      !confirm(
+        `清空当前全部 ${qs.length} 道题并重新导入？（点底部「保存」前不会覆盖服务器上的原题库）`,
+      )
+    )
+      return;
+    set([]);
+    PF("");
+    P(0);
+    U(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    notify("已清空草稿，请重新上传或粘贴题目");
   }
   return (
     <>
@@ -768,7 +802,18 @@ function Workspace({
             </Button>
             {!upload && (
               <Button variant="outline" onClick={() => U(true)}>
+                <FileUp />
                 追加导入
+              </Button>
+            )}
+            {!!qs.length && (
+              <Button
+                variant="outline"
+                className="no"
+                onClick={clearAndReimport}
+              >
+                <Trash2 />
+                清空并重新导入
               </Button>
             )}
             {!!qs.length && (
@@ -846,13 +891,23 @@ function Workspace({
                     ))}
                   </div>
                   {activePaper && (
-                    <div className="row">
+                    <div className="row wrap">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => reimportPaper(activePaper)}
+                      >
+                        <FileUp />
+                        重导「{activePaper}」
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => renamePaper(activePaper)}
                       >
-                        重命名本卷
+                        {activePaper === LOOSE_PAPER
+                          ? "归入指定卷"
+                          : "重命名本卷"}
                       </Button>
                       <Button
                         size="sm"
@@ -860,7 +915,8 @@ function Workspace({
                         className="no"
                         onClick={() => removePaper(activePaper)}
                       >
-                        移除本卷
+                        <Trash2 />
+                        删除「{activePaper}」
                       </Button>
                     </div>
                   )}

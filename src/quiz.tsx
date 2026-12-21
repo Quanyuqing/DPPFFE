@@ -19,6 +19,7 @@ import {
   getState,
   start,
   build,
+  shuffle,
   go,
   pct,
   record,
@@ -294,6 +295,15 @@ function Player({ c, r }: { c: Full; r: Run }) {
       scored = wrong.length + right.length;
     const sum = (keys: string[]) =>
       keys.reduce((n, k) => n + (r.points?.[lookup.get(k)!.kind] || 1), 0);
+    const isRandomBatch = !r.end && r.mode.includes("全课随机");
+    const scopeQs = r.mode.includes("补充题库")
+      ? c.questions.filter((item) => !item.chapter.includes(" / "))
+      : c.questions;
+    const nextUnseen =
+      !r.end && !isRandomBatch && r.ids.length < c.questions.length
+        ? scopeQs.filter((item) => !s.marks[item.id])
+        : [];
+    const batchSize = Math.min(20, c.questions.length);
     return (
       <div className="results">
         <small>
@@ -315,7 +325,45 @@ function Player({ c, r }: { c: Full; r: Run }) {
           </p>
         )}
         <div className="row wrap">
+          {isRandomBatch && batchSize > 0 && (
+            <Button
+              onClick={() =>
+                start(
+                  c,
+                  build(
+                    c,
+                    `全课随机 ${batchSize} 题`,
+                    shuffle(c.questions)
+                      .slice(0, batchSize)
+                      .map((item) => item.id),
+                  ),
+                )
+              }
+            >
+              再来随机 {batchSize} 题
+            </Button>
+          )}
+          {nextUnseen.length > 0 && (
+            <Button
+              onClick={() => {
+                const take = nextUnseen.slice(0, 20);
+                start(
+                  c,
+                  build(
+                    c,
+                    `${r.mode.includes("补充题库") ? "补充题库 · " : ""}未刷 ${take.length} 题`,
+                    take.map((item) => item.id),
+                  ),
+                );
+              }}
+            >
+              继续下 {Math.min(20, nextUnseen.length)} 道未刷题
+            </Button>
+          )}
           <Button
+            variant={
+              isRandomBatch || nextUnseen.length > 0 ? "outline" : "default"
+            }
             onClick={() => {
               V(true);
               jump(0);
@@ -335,10 +383,10 @@ function Player({ c, r }: { c: Full; r: Run }) {
             variant="outline"
             onClick={() => start(c, build(c, "顺序", r.ids))}
           >
-            再练一轮
+            重刷本轮
           </Button>
-          <Button variant="ghost" onClick={() => go("home")}>
-            返回首页
+          <Button variant="ghost" onClick={() => go("setup/" + c.id)}>
+            返回课程
           </Button>
         </div>
       </div>
