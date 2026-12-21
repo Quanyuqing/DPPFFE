@@ -404,3 +404,15 @@ int sum = 55;
             [q["chapter"] for q in qs],
             ["试卷一 / 一、单选题", "试卷一 / 二、操作题"],
         )
+        # Verify /api/import?no_paper=true skips filename/title paper prefix
+        raw = b"1. 1+1=?\nA. 2\nB. 3\n\xe7\xad\x94\xe6\xa1\x88\xef\xbc\x9aA\n"
+        with_prefix = self.c.post(
+            "/api/import", files={"file": ("试卷一-练习.txt", raw)}
+        )
+        self.assertTrue(with_prefix.is_success)
+        self.assertIn(" / ", with_prefix.json()[0]["chapter"])
+        without_prefix = self.c.post(
+            "/api/import?no_paper=true", files={"file": ("试卷一-练习.txt", raw)}
+        )
+        self.assertTrue(without_prefix.is_success)
+        self.assertNotIn(" / ", without_prefix.json()[0]["chapter"])

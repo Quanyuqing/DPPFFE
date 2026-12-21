@@ -622,6 +622,7 @@ def upload(
     file: UploadFile,
     raw_text: bool = False,
     paper: str = "",
+    no_paper: bool = False,
     u=Depends(auth),
 ):
     raw = file.file.read(104_857_601)
@@ -656,12 +657,19 @@ def upload(
                 1500 if (file.filename or "").lower().endswith(".json") else 500
             )
             check(0 < len(qs) <= max_questions, f"每次导入 1–{max_questions} 题")
-            label = paper.strip() or (
-                detect_paper_label(
-                    text if isinstance(text, str) else "", file.filename or ""
+            label = (
+                ""
+                if no_paper
+                else (
+                    paper.strip()
+                    or (
+                        detect_paper_label(
+                            text if isinstance(text, str) else "", file.filename or ""
+                        )
+                        if not (file.filename or "").lower().endswith(".json")
+                        else ""
+                    )
                 )
-                if not (file.filename or "").lower().endswith(".json")
-                else ""
             )
             if label:
                 apply_paper_prefix(qs, label)

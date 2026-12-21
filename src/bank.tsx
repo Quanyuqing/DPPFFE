@@ -286,7 +286,7 @@ function Workspace({
     [page, P] = useState(0),
     [upload, U] = useState(!manage),
     [aiRead, A] = useState(false),
-    [batchMode, BM] = useState<"separate" | "merge">("separate"),
+    [batchMode, BM] = useState<"pool" | "separate" | "merge">("separate"),
     [paper, Paper] = useState(""),
     [paperFilter, PF] = useState(""),
     [err, E] = useState("");
@@ -296,17 +296,26 @@ function Workspace({
     E(e instanceof Error ? e.message : "操作失败，请检查内容");
     notify(e);
   }
-  async function importRows(arr: unknown[], tag = ""): Promise<Q[]> {
+  async function importRows(
+    arr: unknown[],
+    tag = "",
+    noPaper = false,
+  ): Promise<Q[]> {
     if (!arr.length) return [];
     const form = new FormData();
     form.set("file", new File([JSON.stringify(arr)], "parse.json"));
-    const qsParam = tag ? `?paper=${encodeURIComponent(tag)}` : "";
+    const qsParam = noPaper
+      ? "?no_paper=true"
+      : tag
+        ? `?paper=${encodeURIComponent(tag)}`
+        : "";
     return api<Q[]>("import" + qsParam, form);
   }
   async function readOne(
     f?: File,
     tag = "",
     fileNote = "",
+    noPaper = false,
   ): Promise<{ rows: Q[]; warning: string }> {
     let rows: Q[] = [];
     let warning = "";
@@ -320,7 +329,7 @@ function Workspace({
       }
       if (source.image) {
         const res = await stream("parse", source);
-        rows = await importRows(parseAiArray(res), tag);
+        rows = await importRows(parseAiArray(res), tag, noPaper);
       } else {
         const chunks = splitForAi(source.text || "");
         if (!chunks.length) throw Error("没有可识别的文字");
@@ -344,7 +353,7 @@ function Workspace({
                 last = v.length;
                 progress(` · 当前段已生成 ${v.length} 字`);
               });
-              const part = await importRows(parseAiArray(res), tag);
+              const part = await importRows(parseAiArray(res), tag, noPaper);
               done[i] = part;
               found += part.length;
             } catch (e) {
@@ -368,7 +377,11 @@ function Workspace({
     } else {
       const form = new FormData();
       form.set("file", uploadFile || new File([text], "paste.txt"));
-      const qsParam = tag ? `?paper=${encodeURIComponent(tag)}` : "";
+      const qsParam = noPaper
+        ? "?no_paper=true"
+        : tag
+          ? `?paper=${encodeURIComponent(tag)}`
+          : "";
       rows = await api<Q[]>("import" + qsParam, form);
     }
     return { rows, warning };
@@ -386,7 +399,9 @@ function Workspace({
             (f.type.startsWith("image/") ||
               /\.(png|jpe?g|webp)$/i.test(f.name)),
         );
-      const effectiveMode = allImages ? "merge" : batchMode;
+      const effectiveMode =
+        batchMode === "separate" && allImages ? "merge" : batchMode;
+      const noPaper = effectiveMode === "pool";
       const existingPapers = new Set(
         qs
           .map((q) => {
@@ -409,11 +424,11 @@ function Workspace({
         const tag =
           effectiveMode === "merge"
             ? mergeTag
-            : list.length === 1
+            : effectiveMode === "separate" && list.length === 1
               ? paper.trim()
               : "";
         try {
-          const { rows, warning } = await readOne(f, tag, fileNote);
+          const { rows, warning } = await readOne(f, tag, fileNote, noPaper);
           collected.push(...rows);
           if (warning) warnings.push(`${f?.name || "粘贴内容"}：${warning}`);
         } catch (e) {
@@ -613,12 +628,19 @@ function Workspace({
         {upload && (
           <>
             <div>
-              <small className="block mb-2">多文件归类方式</small>
+              <small className="block mb-2">导入归类方式</small>
               <div
                 className="sheetFilters"
                 role="radiogroup"
-                aria-label="多文件归类方式"
+                aria-label="导入归类方式"
               >
+                <button
+                  type="button"
+                  className={batchMode === "pool" ? "active" : ""}
+                  onClick={() => BM("pool")}
+                >
+                  直接汇入总题库（不分卷）
+                </button>
                 <button
                   type="button"
                   className={batchMode === "separate" ? "active" : ""}
@@ -635,9 +657,11 @@ function Workspace({
                 </button>
               </div>
               <small className="block mt-2">
-                {batchMode === "separate"
-                  ? "适合一次选多套卷子（如试卷一、二、三），系统按各自标题或文件名自动分卷；若全选拍照图片会自动合并为同一套卷。"
-                  : "适合同一套卷的多张拍照图或拆成上下两半的文档，选中的文件将统一归入下方卷名。"}
+                {batchMode === "pool"
+                  ? "适合零散题目、平时作业或分批补充的资料，不加试卷前缀，直接按原章节汇入课程总题库并自动去重。"
+                  : batchMode === "separate"
+                    ? "适合一次选多套完整试卷（如试卷一、二、三），系统按各自标题或文件名自动分卷；全选拍照图会自动合并为同一套卷。"
+                    : "适合同一套卷的多张拍照图或拆成上下两半的文档，选中的文件将统一归入下方卷名。"}
               </small>
             </div>
             {batchMode === "merge" && (
